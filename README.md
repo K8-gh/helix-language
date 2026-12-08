@@ -115,9 +115,10 @@ pulse sleep_ms(25)
 - [Строгая спецификация для ИИ](HELIX_AI_INSTRUCTIONS_RU.txt).
 - [Что изменилось в 0.9.2](CHANGELOG_RU.txt).
 - [Сборка из исходников](BUILDING_RU.txt).
-- [Оригинальные рекомендации Gemini](GEMINI_RECOMMENDATIONS_RU.txt).
 
 ## Установка и запуск
+
+Файлы Windows, Linux AppImage и исходный код доступны на [странице релиза Helix 0.9.2](https://github.com/K8-gh/helix-language/releases/tag/v0.9.2).
 
 ### Windows
 
