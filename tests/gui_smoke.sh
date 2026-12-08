@@ -92,7 +92,12 @@ xvfb-run -a bash -c '
     sleep 0.1
   done
   test -n "$window" || { cat /tmp/helix-gui-button-smoke.log >&2; echo "Button app window did not open" >&2; exit 1; }
-  geometry="$(xdotool getwindowgeometry "$window")"
+  geometry=""
+  for _ in $(seq 1 80); do
+    geometry="$(xdotool getwindowgeometry "$window")"
+    grep -q "680x480" <<<"$geometry" && break
+    sleep 0.1
+  done
   grep -q "680x480" <<<"$geometry" || { echo "App size declaration was not applied: $geometry" >&2; exit 1; }
   for _ in $(seq 1 80); do
     child="$(pgrep -P "$gui_pid" | head -n 1 || true)"

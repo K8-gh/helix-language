@@ -1,0 +1,8 @@
+# Internal build outputs; publish the versioned AppImage, installer, and source archive instead.
+dist/helix-core.exe
+dist/helix-core.obj
+dist/helix-linux-x86_64
+dist/helix-linux-x86_64.o
+dist/helix-terminal-linux
+dist/helix-ui.obj
+dist/helix.exe

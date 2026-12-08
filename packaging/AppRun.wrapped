@@ -1,0 +1,78 @@
+#!/bin/sh
+set -eu
+APPDIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
+CORE="$APPDIR/usr/bin/helix-linux-x86_64"
+DATA_HOME="${XDG_DATA_HOME:-$HOME/.local/share}"
+APPLICATIONS="$DATA_HOME/applications"
+ICONS="$DATA_HOME/icons/hicolor/scalable/apps"
+INSTALL_DIR="$HOME/Applications"
+INSTALL_IMAGE="$INSTALL_DIR/Helix-0.10.0-x86_64.AppImage"
+DESKTOP_FILE="$APPLICATIONS/helix.desktop"
+ICON_FILE="$ICONS/helix.svg"
+export APPDIR
+export HELIX_CORE="$CORE"
+
+update_desktop_cache() {
+    if command -v update-desktop-database >/dev/null 2>&1; then
+        update-desktop-database "$APPLICATIONS" >/dev/null 2>&1 || true
+    fi
+}
+
+case "${1:-}" in
+    --install)
+        if [ -z "${APPIMAGE:-}" ] || [ ! -f "$APPIMAGE" ]; then
+            echo "Could not determine the AppImage file to install." >&2
+            exit 1
+        fi
+        mkdir -p "$INSTALL_DIR" "$APPLICATIONS" "$ICONS"
+        source_path="$(readlink -f -- "$APPIMAGE")"
+        installed_path="$(readlink -f -- "$INSTALL_IMAGE" 2>/dev/null || true)"
+        if [ "$source_path" != "$installed_path" ]; then
+            temp_image="$INSTALL_IMAGE.tmp.$$"
+            cp -- "$APPIMAGE" "$temp_image"
+            chmod +x "$temp_image"
+            mv -f -- "$temp_image" "$INSTALL_IMAGE"
+        fi
+        cp -- "$APPDIR/helix.svg" "$ICON_FILE"
+        cat >"$DESKTOP_FILE" <<EOF
+[Desktop Entry]
+Type=Application
+Name=Helix 0.10.0
+Comment=An x86-64 programming language and runtime
+Exec="$INSTALL_IMAGE" %F
+Icon=helix
+Terminal=false
+Categories=Development;IDE;
+StartupNotify=true
+Actions=Uninstall;
+
+[Desktop Action Uninstall]
+Name=Uninstall Helix
+Exec="$INSTALL_IMAGE" --uninstall
+EOF
+        update_desktop_cache
+        printf 'Helix was installed for the current user.\nApplication: %s\nMenu entry: %s\nTo uninstall: %s --uninstall\n' \
+            "$INSTALL_IMAGE" "$DESKTOP_FILE" "$INSTALL_IMAGE"
+        exit 0
+        ;;
+    --uninstall)
+        rm -f -- "$DESKTOP_FILE" "$ICON_FILE" "$INSTALL_IMAGE"
+        update_desktop_cache
+        printf 'Helix was uninstalled for the current user. The AppImage used to run this command was not removed unless it was in ~/Applications.\n'
+        exit 0
+        ;;
+    --help|-h)
+        printf 'Helix 0.10.0\nRun: %s [program.hlx]\nInstall for the current user: %s --install\nUninstall: %s --uninstall\n' \
+            "$0" "$0" "$0"
+        exit 0
+        ;;
+esac
+
+if [ "$#" -gt 0 ] && [ -f "$1" ]; then
+    first_line="$(LC_ALL=C sed -n '1p' -- "$1" 2>/dev/null || true)"
+    if [ "$first_line" = "helix console linux" ]; then
+        exec "$CORE" "$@"
+    fi
+fi
+
+exec "$APPDIR/usr/bin/helix-terminal-linux" "$@"

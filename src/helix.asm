@@ -1,4 +1,4 @@
-; Helix bootstrap 0.9.2 — x86-64 assembly interpreter.
+; Helix bootstrap 0.10.0 — x86-64 assembly interpreter.
 ; The language scanner/parser/runtime below are written in NASM, not C/C++/Python.
 ; C runtime calls are used only as OS/file/console adapters.
 
@@ -117,7 +117,11 @@ console_backend_windows: db 'windows', 0
 console_backend_linux: db 'linux', 0
 gpu_sysfs_prefix: db '/sys/class/drm/card', 0
 gpu_sysfs_suffix: db '/device', 0
-fmt_usage:      db 'Helix ASM 0.9.2', 10, 'Usage: helix <program.hlx>', 10, 0
+fmt_usage:      db 'Usage: helix <program.hlx>', 10, 'Try "helix --help" for more information.', 10, 0
+fmt_version:    db 'Helix 0.10.0 (x86-64 NASM runtime)', 10, 0
+fmt_help:       db 'Helix 0.10.0', 10, 'Usage: helix <program.hlx>', 10, '       helix --version', 10, '       helix --help', 10, 10, 'Language commands include cell, pulse, sense, if/else/end, while/end, file operations, bridge, dialog, and llm.', 10, 'GGUF inference uses an installed llama.cpp CLI; Helix does not bundle model files or llama.cpp.', 10, 0
+cli_version:   db '--version',0
+cli_help:      db '--help',0
 fmt_error:      db 'Helix: ', 0
 msg_file:       db 'cannot open source file', 10, 0
 msg_header:     db 'header: helix console [helix|windows|linux] or helix app', 10, 0
@@ -130,10 +134,15 @@ msg_input:      db 'expected a signed whole number after sense', 10, 0
 msg_function:   db 'unknown built-in function', 10, 0
 msg_arity:      db 'wrong number of function arguments', 10, 0
 msg_range:      db 'argument outside supported range', 10, 0
+msg_assert:     db 'Helix: assertion failed.', 10, 0
 msg_bridge_missing: db 'Helix: bridge tool is missing or could not be launched; install it with your OS package manager.', 10, 0
 msg_bridge_failed: db 'Helix: external bridge command returned an error.', 10, 0
 msg_bridge_source: db 'Helix: bridge source file does not exist or is inaccessible.', 10, 0
 msg_dialog_unavailable: db 'Helix: dialog requires a graphical Helix App host.', 10, 0
+msg_llm_usage: db 'Helix: syntax: llm "model.gguf" "prompt" [max_tokens].', 10, 0
+msg_llm_model: db 'Helix: GGUF model file is missing or unreadable.', 10, 0
+msg_llm_missing: db 'Helix: llama.cpp CLI not found; install it and add its CLI to PATH.', 10, 0
+msg_llm_failed: db 'Helix: llama.cpp returned an error during generation.', 10, 0
 dialog_host_env: db 'HELIX_DIALOG_HOST',0
 dialog_protocol_prefix: db 0x1e,'HELIX_DIALOG',9,0
 dialog_info_code: db 'I',9,0
@@ -143,11 +152,11 @@ fmt_string:     db '%s', 10, 0
 fmt_raw_string: db '%s', 0
 fmt_number:     db '%lld', 10, 0
 fmt_template_integer: db '%lld', 0
-fmt_spawn_ok:   db 'Создано: %s', 10, 0
-fmt_spawn_fail: db 'Helix: spawn не выполнен (путь недоступен или объект уже существует).', 10, 0
-fmt_file_io_fail: db 'Helix: файловая операция не выполнена.', 10, 0
-fmt_file_io_ok: db 'Записано в файл: %s', 10, 0
-fmt_file_remove_ok: db 'Удалён файл: %s', 10, 0
+fmt_spawn_ok:   db 'Created: %s', 10, 0
+fmt_spawn_fail: db 'Helix: spawn failed (path unavailable or the object already exists).', 10, 0
+fmt_file_io_fail: db 'Helix: file operation failed.', 10, 0
+fmt_file_io_ok: db 'Written to file: %s', 10, 0
+fmt_file_remove_ok: db 'Removed file: %s', 10, 0
 bi_abs: db 'abs',0
 bi_sign: db 'sign',0
 bi_min: db 'min',0
@@ -212,12 +221,34 @@ bridge_tool_cc: db 'cc',0
 bridge_tool_cxx: db 'c++',0
 bridge_option_output: db '-o',0
 bridge_temp_template: db '/tmp/helix-bridge-XXXXXX',0
+llm_tool_cli: db 'llama-cli',0
+llm_tool: db 'llama',0
+llm_subcommand_cli: db 'cli',0
+llm_arg_model: db '-m',0
+llm_arg_prompt: db '-p',0
+llm_arg_file: db '-f',0
+llm_arg_tokens: db '-n',0
+llm_opt_simple_io: db '--simple-io',0
+llm_opt_no_display_prompt: db '--no-display-prompt',0
+llm_default_tokens: db '128',0
 %ifdef WIN_BUILD
+cli_version_w: dw '-','-','v','e','r','s','i','o','n',0
+cli_help_w: dw '-','-','h','e','l','p',0
 bridge_shell_open_w: dw 'o','p','e','n',0
 bridge_tool_node_w: dw 'n','o','d','e','.','e','x','e',0
 bridge_tool_cc_w: dw 'g','c','c','.','e','x','e',0
 bridge_tool_cxx_w: dw 'g','+','+','.','e','x','e',0
 bridge_temp_prefix_w: dw 'h','l','x',0
+llm_tool_cli_w: dw 'l','l','a','m','a','-','c','l','i','.','e','x','e',0
+llm_tool_w: dw 'l','l','a','m','a','.','e','x','e',0
+llm_temp_prefix_w: dw 'h','l','x',0
+llm_win_cli_exe_w: dw '"','l','l','a','m','a','-','c','l','i','.','e','x','e','"',0
+llm_win_exe_w: dw '"','l','l','a','m','a','.','e','x','e','"',0
+llm_win_model_prefix_w: dw ' ','-','m',' ','"',0
+llm_win_file_prefix_w: dw '"',' ','-','f',' ','"',0
+llm_win_tokens_prefix_w: dw '"',' ','-','n',' ',0
+llm_win_cli_subcommand_w: dw ' ','c','l','i',0
+llm_win_options_w: dw ' ','-','-','s','i','m','p','l','e','-','i','o',' ','-','-','n','o','-','d','i','s','p','l','a','y','-','p','r','o','m','p','t',0
 %endif
 bi_cpu_count: db 'cpu_count',0
 bi_memory_total_mb: db 'memory_total_mb',0
@@ -311,7 +342,15 @@ bridge_pid:    resq 1
 bridge_status: resd 1
 bridge_temp_fd:resd 1
 bridge_temp_path: resb 64
-bridge_argv:   resq 5
+bridge_argv:   resq 12
+llm_model_buffer: resb 4096
+llm_prompt_buffer: resb 4096
+llm_token_text: resb 32
+llm_model_length: resq 1
+llm_prompt_length: resq 1
+llm_max_tokens: resq 1
+llm_command_version: resq 1
+llm_command_cursor: resq 1
 dialog_title_buffer: resb 512
 dialog_message_buffer: resb 4096
 dialog_packet_buffer: resb 10000
@@ -334,6 +373,10 @@ bridge_command_kind: resq 1
 bridge_startup_info: resb 104
 bridge_process_info: resb 24
 bridge_exit_code: resd 1
+llm_temp_directory_w: resw 1024
+llm_temp_path_w: resw 1024
+llm_model_wide: resw 4096
+llm_write_count: resd 1
 %endif
 
 section .text
@@ -366,6 +409,34 @@ ENTRY:
     jmp .return
 .have_arg:
     mov rax, [argv_value]
+    mov rsi, [rax + 8]
+%ifdef WIN_BUILD
+    lea rdi, [rel cli_version_w]
+    mov ecx, 10
+    cld
+    repe cmpsw
+%else
+    lea rdi, [rel cli_version]
+    mov ecx, 10
+    cld
+    repe cmpsb
+%endif
+    je .print_version
+    mov rax, [argv_value]
+    mov rsi, [rax + 8]
+%ifdef WIN_BUILD
+    lea rdi, [rel cli_help_w]
+    mov ecx, 7
+    cld
+    repe cmpsw
+%else
+    lea rdi, [rel cli_help]
+    mov ecx, 7
+    cld
+    repe cmpsb
+%endif
+    je .print_help
+    mov rax, [argv_value]
     mov rdi, [rax + 8]
 %ifdef WIN_BUILD
     lea rdx, [mode_rb_w]
@@ -395,6 +466,24 @@ ENTRY:
     xor eax, eax
     call printf
     mov eax, 1
+    jmp .return
+.print_version:
+    lea rdi, [fmt_version]
+%ifdef WIN_BUILD
+    mov rcx, rdi
+%endif
+    xor eax, eax
+    call printf
+    xor eax, eax
+    jmp .return
+.print_help:
+    lea rdi, [fmt_help]
+%ifdef WIN_BUILD
+    mov rcx, rdi
+%endif
+    xor eax, eax
+    call printf
+    xor eax, eax
     jmp .return
 .file_open:
     mov [file_value], rax
@@ -3240,6 +3329,393 @@ dialog_encode_hex:
 .done:
     EPILOGUE
 
+; Run local GGUF inference through the official llama.cpp command-line runtime.
+; The Helix parser/runtime stays NASM; model inference is delegated to llama.cpp.
+execute_llm:
+    PROLOGUE
+    add qword [cursor], 3
+    mov qword [llm_max_tokens], 128
+    mov qword [spawn_parse_escapes], 0
+    lea rax, [rel llm_model_buffer]
+    mov [spawn_arg_dest], rax
+    mov qword [spawn_arg_capacity], 4096
+    call parse_spawn_arg
+    test eax, eax
+    jz .usage
+    call expand_template_arg
+    mov rax, [spawn_arg_length]
+    mov [llm_model_length], rax
+    call skip_spaces
+    mov rsi, [cursor]
+    cmp byte [rsi], '"'
+    je .parse_prompt
+    cmp byte [rsi], 39
+    jne .usage
+.parse_prompt:
+    lea rax, [rel llm_prompt_buffer]
+    mov [spawn_arg_dest], rax
+    mov qword [spawn_arg_capacity], 4096
+    call parse_spawn_arg
+    test eax, eax
+    jz .usage
+    call expand_template_arg
+    mov rax, [spawn_arg_length]
+    mov [llm_prompt_length], rax
+    call skip_spaces
+    mov rsi, [cursor]
+    cmp byte [rsi], 0
+    je .arguments_ready
+    cmp byte [rsi], 10
+    je .arguments_ready
+    cmp byte [rsi], 13
+    je .arguments_ready
+    call eval_expr
+    cmp rax, 1
+    jb .range
+    cmp rax, 8192
+    ja .range
+    mov [llm_max_tokens], rax
+    call skip_spaces
+    mov rsi, [cursor]
+    cmp byte [rsi], 0
+    je .arguments_ready
+    cmp byte [rsi], 10
+    je .arguments_ready
+    cmp byte [rsi], 13
+    jne .usage
+.arguments_ready:
+    lea rdi, [rel llm_token_text]
+    lea rsi, [rel fmt_template_integer]
+%ifdef WIN_BUILD
+    mov rcx, rdi
+    mov rdx, rsi
+    mov r8, [llm_max_tokens]
+%else
+    mov rdx, [llm_max_tokens]
+%endif
+    call sprintf
+%ifdef WIN_BUILD
+    lea rsi, [rel llm_model_buffer]
+    lea rdi, [rel spawn_parent_buffer]
+    mov rcx, [llm_model_length]
+    inc rcx
+    cld
+    rep movsb
+    call convert_spawn_path
+    test eax, eax
+    jz .model_missing
+    lea rsi, [rel spawn_wide_buffer]
+    lea rdi, [rel llm_model_wide]
+.copy_model_wide:
+    mov ax, [rsi]
+    mov [rdi], ax
+    add rsi, 2
+    add rdi, 2
+    test ax, ax
+    jnz .copy_model_wide
+    lea rcx, [rel llm_model_wide]
+    call GetFileAttributesW
+    cmp eax, -1
+    je .model_missing
+    call prepare_llm_prompt_file
+    test eax, eax
+    jz .generation_failed
+    mov qword [llm_command_version], 1
+    call run_llm_windows_process
+    cmp eax, -1
+    jne .windows_result
+    mov qword [llm_command_version], 2
+    call run_llm_windows_process
+    cmp eax, -1
+    jne .windows_result
+    lea rcx, [rel llm_temp_path_w]
+    call DeleteFileW
+    jmp .llm_missing
+.windows_result:
+    mov [bridge_exit_code], eax
+    lea rcx, [rel llm_temp_path_w]
+    call DeleteFileW
+    mov eax, [bridge_exit_code]
+    test eax, eax
+    jnz .generation_failed
+    jmp .return
+%else
+    lea rdi, [rel llm_model_buffer]
+    mov esi, 4
+    call access
+    test eax, eax
+    jnz .model_missing
+    lea rax, [rel llm_tool_cli]
+    mov [bridge_argv], rax
+    lea rax, [rel llm_arg_model]
+    mov [bridge_argv+8], rax
+    lea rax, [rel llm_model_buffer]
+    mov [bridge_argv+16], rax
+    lea rax, [rel llm_arg_prompt]
+    mov [bridge_argv+24], rax
+    lea rax, [rel llm_prompt_buffer]
+    mov [bridge_argv+32], rax
+    lea rax, [rel llm_arg_tokens]
+    mov [bridge_argv+40], rax
+    lea rax, [rel llm_token_text]
+    mov [bridge_argv+48], rax
+    lea rax, [rel llm_opt_simple_io]
+    mov [bridge_argv+56], rax
+    lea rax, [rel llm_opt_no_display_prompt]
+    mov [bridge_argv+64], rax
+    mov qword [bridge_argv+72], 0
+    call run_bridge_process
+    cmp eax, 32512
+    jne .linux_result
+    lea rax, [rel llm_tool]
+    mov [bridge_argv], rax
+    lea rax, [rel llm_subcommand_cli]
+    mov [bridge_argv+8], rax
+    lea rax, [rel llm_arg_model]
+    mov [bridge_argv+16], rax
+    lea rax, [rel llm_model_buffer]
+    mov [bridge_argv+24], rax
+    lea rax, [rel llm_arg_prompt]
+    mov [bridge_argv+32], rax
+    lea rax, [rel llm_prompt_buffer]
+    mov [bridge_argv+40], rax
+    lea rax, [rel llm_arg_tokens]
+    mov [bridge_argv+48], rax
+    lea rax, [rel llm_token_text]
+    mov [bridge_argv+56], rax
+    lea rax, [rel llm_opt_simple_io]
+    mov [bridge_argv+64], rax
+    lea rax, [rel llm_opt_no_display_prompt]
+    mov [bridge_argv+72], rax
+    mov qword [bridge_argv+80], 0
+    call run_bridge_process
+    cmp eax, 32512
+    je .llm_missing
+.linux_result:
+    test eax, eax
+    jnz .generation_failed
+    jmp .return
+%endif
+.usage:
+    lea rdi, [rel msg_llm_usage]
+    jmp .print_error
+.range:
+    lea rdi, [rel msg_range]
+    jmp .print_error
+.model_missing:
+    lea rdi, [rel msg_llm_model]
+    jmp .print_error
+.llm_missing:
+    lea rdi, [rel msg_llm_missing]
+    jmp .print_error
+.generation_failed:
+    lea rdi, [rel msg_llm_failed]
+.print_error:
+%ifdef WIN_BUILD
+    mov rcx, rdi
+%endif
+    xor eax, eax
+    call printf
+%ifdef WIN_BUILD
+    mov ecx, 1
+%else
+    mov edi, 1
+%endif
+    call exit
+.return:
+    EPILOGUE
+
+%ifdef WIN_BUILD
+prepare_llm_prompt_file:
+    PROLOGUE
+    mov ecx, 1024
+    lea rdx, [rel llm_temp_directory_w]
+    call GetTempPathW
+    test eax, eax
+    jz .failed
+    cmp eax, 1024
+    jae .failed
+    lea rcx, [rel llm_temp_directory_w]
+    lea rdx, [rel llm_temp_prefix_w]
+    xor r8d, r8d
+    lea r9, [rel llm_temp_path_w]
+    call GetTempFileNameW
+    test eax, eax
+    jz .failed
+    sub rsp, 64
+    lea rcx, [rel llm_temp_path_w]
+    mov edx, 0x40000000
+    xor r8d, r8d
+    xor r9d, r9d
+    mov qword [rsp+32], 3
+    mov qword [rsp+40], 0x80
+    mov qword [rsp+48], 0
+    call CreateFileW
+    add rsp, 64
+    cmp rax, -1
+    je .failed
+    mov [file_io_handle], rax
+    mov dword [llm_write_count], 0
+    sub rsp, 48
+    mov rcx, [file_io_handle]
+    lea rdx, [rel llm_prompt_buffer]
+    mov r8d, [llm_prompt_length]
+    lea r9, [rel llm_write_count]
+    mov qword [rsp+32], 0
+    call WriteFile
+    add rsp, 48
+    mov [file_io_success], rax
+    mov rcx, [file_io_handle]
+    call CloseHandle
+    cmp qword [file_io_success], 0
+    je .delete_failed
+    mov eax, 1
+    jmp .return
+.delete_failed:
+    lea rcx, [rel llm_temp_path_w]
+    call DeleteFileW
+.failed:
+    xor eax, eax
+.return:
+    EPILOGUE
+
+append_llm_wide:
+    PROLOGUE
+    mov rdi, [llm_command_cursor]
+.copy:
+    mov ax, [rsi]
+    mov [rdi], ax
+    test ax, ax
+    jz .done
+    add rsi, 2
+    add rdi, 2
+    jmp .copy
+.done:
+    mov [llm_command_cursor], rdi
+    EPILOGUE
+
+build_llm_windows_command:
+    PROLOGUE
+    lea rax, [rel bridge_command_line_w]
+    mov [llm_command_cursor], rax
+    cmp qword [llm_command_version], 1
+    jne .modern
+    lea rsi, [rel llm_win_cli_exe_w]
+    lea rax, [rel llm_tool_cli_w]
+    mov [bridge_tool_pointer], rax
+    jmp .append_exe
+.modern:
+    lea rsi, [rel llm_win_exe_w]
+    lea rax, [rel llm_tool_w]
+    mov [bridge_tool_pointer], rax
+.append_exe:
+    call append_llm_wide
+    cmp qword [llm_command_version], 1
+    je .append_model_option
+    lea rsi, [rel llm_win_cli_subcommand_w]
+    call append_llm_wide
+.append_model_option:
+    lea rsi, [rel llm_win_model_prefix_w]
+    call append_llm_wide
+    lea rsi, [rel llm_model_wide]
+    call append_llm_wide
+    lea rsi, [rel llm_win_file_prefix_w]
+    call append_llm_wide
+    lea rsi, [rel llm_temp_path_w]
+    call append_llm_wide
+    lea rsi, [rel llm_win_tokens_prefix_w]
+    call append_llm_wide
+    lea rsi, [rel llm_token_text]
+    mov rdi, [llm_command_cursor]
+.copy_token:
+    movzx eax, byte [rsi]
+    mov [rdi], ax
+    test al, al
+    jz .token_done
+    inc rsi
+    add rdi, 2
+    jmp .copy_token
+.token_done:
+    mov [llm_command_cursor], rdi
+    lea rsi, [rel llm_win_options_w]
+    call append_llm_wide
+    EPILOGUE
+
+run_llm_windows_process:
+    PROLOGUE
+    call build_llm_windows_command
+    lea rdi, [rel bridge_startup_info]
+    xor eax, eax
+    mov ecx, 13
+    cld
+    rep stosq
+    lea rdi, [rel bridge_process_info]
+    xor eax, eax
+    mov ecx, 3
+    cld
+    rep stosq
+    mov dword [bridge_startup_info], 104
+    mov dword [bridge_startup_info+60], 0x100
+    mov ecx, -10
+    call GetStdHandle
+    mov [bridge_startup_info+80], rax
+    mov ecx, -11
+    call GetStdHandle
+    mov [bridge_startup_info+88], rax
+    mov ecx, -12
+    call GetStdHandle
+    mov [bridge_startup_info+96], rax
+    sub rsp, 80
+    mov rcx, [bridge_tool_pointer]
+    lea rdx, [rel bridge_command_line_w]
+    xor r8d, r8d
+    xor r9d, r9d
+    mov qword [rsp+32], 1
+    mov qword [rsp+40], 0x08000000
+    mov qword [rsp+48], 0
+    mov qword [rsp+56], 0
+    lea rax, [rel bridge_startup_info]
+    mov [rsp+64], rax
+    lea rax, [rel bridge_process_info]
+    mov [rsp+72], rax
+    call CreateProcessW
+    add rsp, 80
+    test eax, eax
+    jz .launch_failed
+    mov rcx, [bridge_process_info]
+    mov edx, -1
+    call WaitForSingleObject
+    test eax, eax
+    jnz .wait_failed
+    mov rcx, [bridge_process_info]
+    lea rdx, [rel bridge_exit_code]
+    call GetExitCodeProcess
+    test eax, eax
+    jz .wait_failed
+    mov eax, [bridge_exit_code]
+    jmp .close_handles
+.wait_failed:
+    mov eax, -1
+.close_handles:
+    mov ebx, eax
+    mov rcx, [bridge_process_info+8]
+    test rcx, rcx
+    jz .close_process
+    call CloseHandle
+.close_process:
+    mov rcx, [bridge_process_info]
+    test rcx, rcx
+    jz .return_status
+    call CloseHandle
+.return_status:
+    mov eax, ebx
+    jmp .return
+.launch_failed:
+    mov eax, -1
+.return:
+    EPILOGUE
+%endif
+
 execute_bridge:
     PROLOGUE
     add qword [cursor], 6
@@ -3867,6 +4343,17 @@ process_line:
 .ordinary:
     cmp byte [active_flag], 0
     je .return
+    cmp byte [rsi], 'l'
+    jne .check_dialog
+    cmp byte [rsi+1], 'l'
+    jne .check_dialog
+    cmp byte [rsi+2], 'm'
+    jne .check_dialog
+    cmp byte [rsi+3], ' '
+    je .run_llm
+    cmp byte [rsi+3], 9
+    je .run_llm
+.check_dialog:
     cmp byte [rsi], 'd'
     jne .check_bridge
     cmp byte [rsi+1], 'i'
@@ -3885,24 +4372,61 @@ process_line:
     je .run_dialog
 .check_bridge:
     cmp byte [rsi], 'b'
-    jne .check_app_metadata
+    jne .check_assert
     cmp byte [rsi+1], 'r'
-    jne .check_app_metadata
+    jne .check_assert
     cmp byte [rsi+2], 'i'
-    jne .check_app_metadata
+    jne .check_assert
     cmp byte [rsi+3], 'd'
-    jne .check_app_metadata
+    jne .check_assert
     cmp byte [rsi+4], 'g'
-    jne .check_app_metadata
+    jne .check_assert
     cmp byte [rsi+5], 'e'
-    jne .check_app_metadata
+    jne .check_assert
     cmp byte [rsi+6], ' '
-    jne .check_app_metadata
+    jne .check_assert
     call execute_bridge
     jmp .return
 .run_dialog:
     call execute_dialog
     jmp .return
+.run_llm:
+    call execute_llm
+    jmp .return
+.check_assert:
+    cmp byte [rsi], 'a'
+    jne .check_app_metadata
+    cmp byte [rsi+1], 's'
+    jne .check_app_metadata
+    cmp byte [rsi+2], 's'
+    jne .check_app_metadata
+    cmp byte [rsi+3], 'e'
+    jne .check_app_metadata
+    cmp byte [rsi+4], 'r'
+    jne .check_app_metadata
+    cmp byte [rsi+5], 't'
+    jne .check_app_metadata
+    cmp byte [rsi+6], ' '
+    je .run_assert
+    cmp byte [rsi+6], 9
+    jne .check_app_metadata
+.run_assert:
+    add qword [cursor], 6
+    call eval_condition
+    test al, al
+    jnz .return
+    lea rdi, [rel msg_assert]
+%ifdef WIN_BUILD
+    mov rcx, rdi
+%endif
+    xor eax, eax
+    call printf
+%ifdef WIN_BUILD
+    mov ecx, 1
+%else
+    mov edi, 1
+%endif
+    call exit
 .check_app_metadata:
     ; App UI declarations are consumed by the native GUI host; the standalone
     ; assembly runtime accepts them as non-executable metadata.

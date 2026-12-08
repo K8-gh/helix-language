@@ -11,7 +11,7 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
-#define VERSION "0.9.2"
+#define VERSION "0.10.0"
 #define MAX_APP_BUTTONS 6
 
 typedef struct App App;
@@ -83,7 +83,7 @@ static void maybe_finish(App *app)
     if (app->child_exited && !app->stdout_open && !app->stderr_open && !app->finish_written) {
         app->finish_written = TRUE;
         if (!app->app_mode)
-            append_text(app, "\n[программа завершена]\n");
+            append_text(app, "\n[program finished]\n");
         gtk_widget_set_sensitive(app->run_button, TRUE);
         gtk_widget_set_sensitive(app->stop_button, FALSE);
         gtk_widget_set_sensitive(app->browse_button, TRUE);
@@ -185,7 +185,7 @@ static void handle_dialog_packet(App *app, const gchar *packet)
     }
     gboolean question = strcmp(parts[1], "Q") == 0;
     GtkWidget *dialog = gtk_message_dialog_new(GTK_WINDOW(app->window), GTK_DIALOG_MODAL,
-        question ? GTK_MESSAGE_ERROR : GTK_MESSAGE_INFO,
+        question ? GTK_MESSAGE_QUESTION : GTK_MESSAGE_INFO,
         question ? GTK_BUTTONS_YES_NO : GTK_BUTTONS_OK, "%s", message);
     gtk_window_set_title(GTK_WINDOW(dialog), title);
     gtk_window_set_destroy_with_parent(GTK_WINDOW(dialog), TRUE);
@@ -269,7 +269,7 @@ static gboolean on_pipe_ready(GIOChannel *channel, GIOCondition condition, gpoin
         }
         if (status == G_IO_STATUS_ERROR) {
             if (error) {
-                gchar *message = g_strdup_printf("\n[ошибка чтения вывода: %s]\n", error->message);
+                gchar *message = g_strdup_printf("\n[output read error: %s]\n", error->message);
                 append_text(app, message);
                 g_free(message);
                 g_error_free(error);
@@ -326,11 +326,11 @@ static void on_child_exit(GPid pid, gint status, gpointer data)
     }
     g_spawn_close_pid(pid);
     if (WIFEXITED(status)) {
-        gchar *summary = g_strdup_printf("Готово · код завершения %d", WEXITSTATUS(status));
+        gchar *summary = g_strdup_printf("Finished · exit code %d", WEXITSTATUS(status));
         set_status(app, summary);
         g_free(summary);
     } else if (WIFSIGNALED(status)) {
-        gchar *summary = g_strdup_printf("Остановлено · сигнал %d", WTERMSIG(status));
+        gchar *summary = g_strdup_printf("Stopped · signal %d", WTERMSIG(status));
         set_status(app, summary);
         g_free(summary);
     }
@@ -368,6 +368,7 @@ static gboolean uses_helix_app(const gchar *path)
 }
 
 static void on_app_button_clicked(GtkButton *button, gpointer data);
+static void helix_child_setup(gpointer data);
 
 static gchar *parse_quoted_value(const gchar *text)
 {
@@ -400,12 +401,12 @@ static void parse_app_declarations(App *app, const gchar *source_path)
     gsize length = 0;
     GError *error = NULL;
     if (!g_file_get_contents(source_path, &contents, &length, &error)) {
-        set_status(app, error ? error->message : "Не удалось прочитать app source");
+        set_status(app, error ? error->message : "Could not read app source");
         g_clear_error(&error);
         return;
     }
     if (!g_utf8_validate(contents, (gssize)length, NULL)) {
-        set_status(app, "App source должен быть UTF-8");
+        set_status(app, "App source must be UTF-8");
         g_free(contents);
         return;
     }
@@ -476,10 +477,9 @@ static void enter_app_window(App *app, const gchar *source_path)
     if (app->app_mode)
         return;
     app->app_mode = TRUE;
-    gchar *name = g_path_get_basename(source_path);
-    gchar *title = g_strdup_printf("%s — Helix App", name);
-    gtk_window_set_title(GTK_WINDOW(app->window), title);
-    gtk_window_resize(GTK_WINDOW(app->window), 820, 600);
+    (void)source_path;
+    gtk_window_set_title(GTK_WINDOW(app->window), "Helix App");
+    gtk_window_set_default_size(GTK_WINDOW(app->window), 1200, 740);
     parse_app_declarations(app, source_path);
     gtk_widget_hide(app->toolbar);
     gtk_widget_hide(app->clear_button);
@@ -500,10 +500,8 @@ static void enter_app_window(App *app, const gchar *source_path)
         gtk_widget_hide(app->input_row);
     else
         gtk_widget_show_all(app->input_row);
-    gtk_label_set_text(GTK_LABEL(app->input_label), app->app_button_count ? "Действие / ввод:" : "Ввод приложения:");
-    set_status(app, "Приложение запущено");
-    g_free(title);
-    g_free(name);
+    gtk_label_set_text(GTK_LABEL(app->input_label), app->app_button_count ? "Action / input:" : "App input:");
+    set_status(app, "Application running");
 }
 
 static void on_clear_clicked(GtkButton *button, gpointer data)
@@ -512,7 +510,7 @@ static void on_clear_clicked(GtkButton *button, gpointer data)
     App *app = data;
     GtkTextBuffer *buffer = gtk_text_view_get_buffer(GTK_TEXT_VIEW(app->output_view));
     gtk_text_buffer_set_text(buffer, "", 0);
-    set_status(app, "Вывод очищен");
+    set_status(app, "Output cleared");
 }
 
 static const gchar *core_path(void)
@@ -527,25 +525,25 @@ static void report_error(App *app, const gchar *prefix, const gchar *detail)
 {
     gchar *message = g_strdup_printf("%s%s%s\n", prefix, detail ? ": " : "", detail ? detail : "");
     append_text_tag(app, message, "stderr");
-    set_status(app, "Ошибка");
+    set_status(app, "Error");
     g_free(message);
 }
 
 static void run_program(App *app)
 {
     if (app->pid > 0) {
-        report_error(app, "Программа уже выполняется", NULL);
+        report_error(app, "A program is already running", NULL);
         return;
     }
 
     const gchar *entry_path = gtk_entry_get_text(GTK_ENTRY(app->path_entry));
     if (!entry_path || !*entry_path) {
-        report_error(app, "Сначала выберите файл .hlx", NULL);
+        report_error(app, "Select an .hlx file first", NULL);
         return;
     }
     gchar *path = g_canonicalize_filename(entry_path, NULL);
     if (!g_file_test(path, G_FILE_TEST_IS_REGULAR)) {
-        report_error(app, "Файл не найден", path);
+        report_error(app, "File not found", path);
         g_free(path);
         return;
     }
@@ -553,7 +551,7 @@ static void run_program(App *app)
 
     gchar *engine = g_canonicalize_filename(core_path(), NULL);
     if (!g_file_test(engine, G_FILE_TEST_IS_EXECUTABLE)) {
-        report_error(app, "Не найден runtime Helix", engine);
+        report_error(app, "Helix runtime not found", engine);
         g_free(engine);
         g_free(path);
         return;
@@ -561,8 +559,8 @@ static void run_program(App *app)
 
     if (uses_linux_console(path)) {
         if (!isatty(STDIN_FILENO) || !isatty(STDOUT_FILENO)) {
-            report_error(app, "Режим helix console linux требует запуска AppImage из Linux-терминала", NULL);
-            report_error(app, "Подсказка", "./Helix-0.9.1-x86_64.AppImage program.hlx");
+            report_error(app, "The helix console linux mode requires launching the AppImage from a Linux terminal", NULL);
+            report_error(app, "Example", "./Helix-0.10.0-x86_64.AppImage program.hlx");
             g_free(engine);
             g_free(path);
             return;
@@ -573,7 +571,7 @@ static void run_program(App *app)
         if (!g_spawn_async(NULL, argv, NULL,
                            G_SPAWN_DO_NOT_REAP_CHILD | G_SPAWN_CHILD_INHERITS_STDIN,
                            NULL, NULL, &pid, &error)) {
-            report_error(app, "Не удалось открыть системную консоль", error ? error->message : NULL);
+            report_error(app, "Could not open the system terminal", error ? error->message : NULL);
             g_clear_error(&error);
             g_free(engine);
             g_free(path);
@@ -594,13 +592,13 @@ static void run_program(App *app)
         child_env = g_environ_setenv(child_env, "HELIX_DIALOG_HOST", "1", TRUE);
     gboolean spawned = g_spawn_async_with_pipes(directory, argv, child_env,
         G_SPAWN_DO_NOT_REAP_CHILD | G_SPAWN_SEARCH_PATH,
-        NULL, NULL, &app->pid, &input_fd, &output_fd, &error_fd, &error);
+        helix_child_setup, NULL, &app->pid, &input_fd, &output_fd, &error_fd, &error);
     g_strfreev(child_env);
     g_free(directory);
     g_free(engine);
 
     if (!spawned) {
-        report_error(app, "Не удалось запустить программу", error ? error->message : NULL);
+        report_error(app, "Could not start program", error ? error->message : NULL);
         g_clear_error(&error);
         g_free(path);
         return;
@@ -616,7 +614,7 @@ static void run_program(App *app)
     app->stdout_open = TRUE;
     app->stderr_open = TRUE;
     app->finish_written = FALSE;
-    set_status(app, "Выполняется");
+    set_status(app, "Running");
     gtk_widget_set_sensitive(app->run_button, FALSE);
     gtk_widget_set_sensitive(app->stop_button, TRUE);
     gtk_widget_set_sensitive(app->browse_button, FALSE);
@@ -640,19 +638,19 @@ static void on_stop_clicked(GtkButton *button, gpointer data)
     (void)button;
     App *app = data;
     if (app->pid <= 0) {
-        set_status(app, "Сейчас нет выполняющейся программы");
+        set_status(app, "No program is currently running");
         return;
     }
-    if (kill(app->pid, SIGTERM) == 0)
-        set_status(app, "Остановка программы…");
+    if (kill(-app->pid, SIGTERM) == 0 || kill(app->pid, SIGTERM) == 0)
+        set_status(app, "Stopping program…");
     else
-        report_error(app, "Не удалось остановить программу", g_strerror(errno));
+        report_error(app, "Could not stop program", g_strerror(errno));
 }
 
 static gboolean send_runtime_input(App *app, const gchar *input, gboolean echo)
 {
     if (app->pid <= 0 || app->input_fd < 0) {
-        report_error(app, "Сейчас программа не ожидает ввода", NULL);
+        report_error(app, "The program is not waiting for input", NULL);
         return FALSE;
     }
     gchar *line = g_strdup_printf("%s\n", input ? input : "");
@@ -663,7 +661,7 @@ static gboolean send_runtime_input(App *app, const gchar *input, gboolean echo)
         if (result < 0 && errno == EINTR)
             continue;
         if (result <= 0) {
-            report_error(app, "Не удалось передать ввод программе", g_strerror(errno));
+            report_error(app, "Could not send input to program", g_strerror(errno));
             break;
         }
         written += (gsize)result;
@@ -708,11 +706,11 @@ static void on_browse_clicked(GtkButton *button, gpointer data)
 {
     (void)button;
     App *app = data;
-    GtkWidget *dialog = gtk_file_chooser_dialog_new("Выберите программу Helix",
+    GtkWidget *dialog = gtk_file_chooser_dialog_new("Choose a Helix program",
         GTK_WINDOW(app->window), GTK_FILE_CHOOSER_ACTION_OPEN,
-        "Отмена", GTK_RESPONSE_CANCEL, "Открыть", GTK_RESPONSE_ACCEPT, NULL);
+        "Cancel", GTK_RESPONSE_CANCEL, "Open", GTK_RESPONSE_ACCEPT, NULL);
     GtkFileFilter *filter = gtk_file_filter_new();
-    gtk_file_filter_set_name(filter, "Файлы Helix (*.hlx)");
+    gtk_file_filter_set_name(filter, "Helix files (*.hlx)");
     gtk_file_filter_add_pattern(filter, "*.hlx");
     gtk_file_chooser_add_filter(GTK_FILE_CHOOSER(dialog), filter);
 
@@ -720,7 +718,7 @@ static void on_browse_clicked(GtkButton *button, gpointer data)
         gchar *filename = gtk_file_chooser_get_filename(GTK_FILE_CHOOSER(dialog));
         if (filename) {
             gtk_entry_set_text(GTK_ENTRY(app->path_entry), filename);
-            set_status(app, "Файл выбран — нажми «Запуск»");
+            set_status(app, "File selected — click Run");
             g_free(filename);
         }
     }
@@ -742,7 +740,7 @@ static void on_file_dropped(GtkWidget *widget, GdkDragContext *context, gint x, 
         gchar *filename = g_filename_from_uri(uris[0], NULL, &error);
         if (filename) {
             gtk_entry_set_text(GTK_ENTRY(app->path_entry), filename);
-            set_status(app, "Файл добавлен перетаскиванием — нажми «Запуск»");
+            set_status(app, "File added by drag and drop — click Run");
             g_free(filename);
             accepted = TRUE;
         }
@@ -756,7 +754,7 @@ static void on_window_destroy(GtkWidget *widget, gpointer data)
 {
     (void)widget;
     App *app = data;
-    if (app->pid > 0)
+    if (app->pid > 0 && kill(-app->pid, SIGTERM) != 0)
         kill(app->pid, SIGTERM);
     gtk_main_quit();
 }
@@ -800,6 +798,12 @@ static gboolean run_initial_file(gpointer data)
     return G_SOURCE_REMOVE;
 }
 
+static void helix_child_setup(gpointer data)
+{
+    (void)data;
+    setpgid(0, 0);
+}
+
 static void set_initial_file(App *app, const gchar *path)
 {
     if (!path || !*path)
@@ -814,7 +818,7 @@ int main(int argc, char **argv)
 {
     signal(SIGPIPE, SIG_IGN);
     if (!gtk_init_check(&argc, &argv)) {
-        g_printerr("Helix Terminal: нет доступного графического сеанса (X11/Wayland).\n");
+        g_printerr("Helix Terminal: no graphical session is available (X11/Wayland).\n");
         return 2;
     }
 
@@ -823,8 +827,8 @@ int main(int argc, char **argv)
     add_css();
 
     app.window = gtk_window_new(GTK_WINDOW_TOPLEVEL);
-    gtk_window_set_title(GTK_WINDOW(app.window), "Helix 0.9.1 — Terminal");
-    gtk_window_set_default_size(GTK_WINDOW(app.window), 1120, 760);
+    gtk_window_set_title(GTK_WINDOW(app.window), "Helix 0.10.0 — Terminal");
+    gtk_window_set_default_size(GTK_WINDOW(app.window), 1200, 740);
     gtk_window_set_position(GTK_WINDOW(app.window), GTK_WIN_POS_CENTER);
 
     GtkWidget *root = gtk_box_new(GTK_ORIENTATION_VERTICAL, 10);
@@ -834,20 +838,20 @@ int main(int argc, char **argv)
 
     app.toolbar = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
     gtk_box_pack_start(GTK_BOX(root), app.toolbar, FALSE, FALSE, 0);
-    gtk_box_pack_start(GTK_BOX(app.toolbar), make_label("ПРОГРАММА .HLX", 135), FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(app.toolbar), make_label("PROGRAM .HLX", 135), FALSE, FALSE, 0);
     app.path_entry = gtk_entry_new();
-    gtk_entry_set_placeholder_text(GTK_ENTRY(app.path_entry), "Выберите исходный файл .hlx");
+    gtk_entry_set_placeholder_text(GTK_ENTRY(app.path_entry), "Choose a source file (.hlx)");
     gtk_widget_set_hexpand(app.path_entry, TRUE);
     gtk_box_pack_start(GTK_BOX(app.toolbar), app.path_entry, TRUE, TRUE, 0);
-    app.browse_button = gtk_button_new_with_label("Обзор...");
+    app.browse_button = gtk_button_new_with_label("Browse...");
     gtk_box_pack_start(GTK_BOX(app.toolbar), app.browse_button, FALSE, FALSE, 0);
-    app.run_button = gtk_button_new_with_label("▶  Запуск");
+    app.run_button = gtk_button_new_with_label("▶  Run");
     gtk_widget_set_size_request(app.run_button, 110, -1);
     gtk_box_pack_start(GTK_BOX(app.toolbar), app.run_button, FALSE, FALSE, 0);
-    app.stop_button = gtk_button_new_with_label("■  Стоп");
+    app.stop_button = gtk_button_new_with_label("■  Stop");
     gtk_widget_set_sensitive(app.stop_button, FALSE);
     gtk_box_pack_start(GTK_BOX(app.toolbar), app.stop_button, FALSE, FALSE, 0);
-    app.clear_button = gtk_button_new_with_label("Очистить");
+    app.clear_button = gtk_button_new_with_label("Clear");
     gtk_box_pack_start(GTK_BOX(app.toolbar), app.clear_button, FALSE, FALSE, 0);
 
     app.app_surface = gtk_box_new(GTK_ORIENTATION_VERTICAL, 14);
@@ -882,21 +886,21 @@ int main(int argc, char **argv)
 
     GtkWidget *status_row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
     gtk_box_pack_start(GTK_BOX(root), status_row, FALSE, FALSE, 0);
-    app.status_label = gtk_label_new("ГОТОВО · выберите файл .hlx");
+    app.status_label = gtk_label_new("READY · choose an .hlx file");
     gtk_widget_set_halign(app.status_label, GTK_ALIGN_START);
     gtk_style_context_add_class(gtk_widget_get_style_context(app.status_label), "helix-status");
     gtk_box_pack_start(GTK_BOX(status_row), app.status_label, TRUE, TRUE, 0);
 
     app.input_row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
     gtk_box_pack_start(GTK_BOX(root), app.input_row, FALSE, FALSE, 0);
-    app.input_label = make_label("ВВОД · ENTER", 130);
+    app.input_label = make_label("INPUT · ENTER", 130);
     gtk_box_pack_start(GTK_BOX(app.input_row), app.input_label, FALSE, FALSE, 0);
     app.input_entry = gtk_entry_new();
-    gtk_entry_set_placeholder_text(GTK_ENTRY(app.input_entry), "Программа запросит число через sense — нажмите Enter");
+    gtk_entry_set_placeholder_text(GTK_ENTRY(app.input_entry), "A sense statement will request input — press Enter");
     gtk_widget_set_hexpand(app.input_entry, TRUE);
     gtk_widget_set_sensitive(app.input_entry, FALSE);
     gtk_box_pack_start(GTK_BOX(app.input_row), app.input_entry, TRUE, TRUE, 0);
-    app.send_button = gtk_button_new_with_label("Отправить");
+    app.send_button = gtk_button_new_with_label("Send");
     gtk_widget_set_size_request(app.send_button, 125, -1);
     gtk_widget_set_sensitive(app.send_button, FALSE);
     gtk_box_pack_start(GTK_BOX(app.input_row), app.send_button, FALSE, FALSE, 0);
@@ -909,7 +913,7 @@ int main(int argc, char **argv)
     g_signal_connect(app.input_entry, "activate", G_CALLBACK(on_input_activate), &app);
     g_signal_connect(app.window, "destroy", G_CALLBACK(on_window_destroy), &app);
 
-    append_text(&app, "Helix Runtime · x86-64\nВыберите `.hlx` или перетащите файл в окно, затем нажмите «Запуск».\nВвод программы отправляется по Enter.\n\n");
+    append_text(&app, "Helix Runtime · x86-64\nChoose an `.hlx` file or drag one into this window, then click Run.\nProgram input is sent when you press Enter.\n\n");
     gtk_widget_show_all(app.window);
     gtk_widget_hide(app.app_controls);
     gtk_widget_hide(app.app_surface);

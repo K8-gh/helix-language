@@ -1,34 +1,94 @@
-# Helix 0.9.2 — NASM язык с терминалом и первыми GUI-приложениями
+# Helix 0.10.0
 
-Helix — экспериментальный язык с расширением `.hlx`. Языковой runtime написан на **x86-64 NASM Assembly** и не использует Python/C++ как backend. Windows runner использует NASM/Win32 API; Linux runner — GTK как платформенную оболочку для того же runtime.
+<p align="center"><img src="assets/helix-logo.png" alt="Helix logo" width="260"></p>
 
-Версия **0.9.2** добавляет межфайловый `bridge helix`, системный `dialog` (OK и Yes/No с записью в `cell`) и отдельную app-оболочку без терминальной панели. Также доступны native-кнопки с event ID и пять bridges к системным программам: HTML, CSS, JavaScript, C и C++. Внешние инструменты не скачиваются.
+Helix is an experimental programming language for `.hlx` files. Its interpreter/runtime is written in x86-64 NASM assembly. It does not translate programs into Python, C, or C++, and it does not require Python. The Windows front end uses native Win32 APIs. The Linux front end uses a GTK3 host for the same language runtime.
 
-## Runner и режимы
+This release adds local GGUF inference through llama.cpp, assertion checks, an English UI/docs pass, and more regression coverage. It also retains inter-file scripts, native dialogs, declarative app windows, five system-tool bridges, hardware queries, and file operations. Helix is still an early-stage project, not a replacement for a mature language toolchain.
 
-Первая строка `.hlx` выбирает способ запуска:
+## Quick start
 
-```text
-helix console             # стандартное окно Helix
-helix console helix       # тот же runner явно
-helix console windows     # настоящая системная консоль Windows
-helix console linux       # обычный Linux terminal
-helix app                 # отдельное окно Helix-приложения
+```helix
+helix console
+pulse "Hello from Helix."
+cell answer := 6 * 7
+assert answer == 42
+pulse answer
 ```
 
-GUI runner — специализированное окно запуска `.hlx`, а не замена Windows Terminal или полноценный VT/PTY shell. Он предлагает выбор файла, Run/Stop/Clear и ввод `sense` по **Enter**. Linux поддерживает перетаскивание `.hlx`.
+Save the code as `hello.hlx` and run it with the Linux engine or the Windows Helix runner. `--help` and `--version` print runtime information.
 
-### Настоящее графическое окно Helix app
+## Run modes
 
-В `helix app` графическая оболочка создаёт окно, заголовок и native buttons по декларациям в `.hlx`. Нажатие кнопки передаёт её целочисленный ID в ближайший `sense`; действие пишется обычным синтаксисом Helix:
+The first line selects the host mode:
+
+```text
+helix console             # the standard Helix runner
+helix console helix       # explicit standard Helix runner
+helix console windows     # the Windows system console
+helix console linux       # the Linux system terminal
+helix app                 # a separate native application window
+```
+
+The Windows and Linux runners provide the same core language behavior and app features. They use platform-native controls, so small visual differences between Win32 and GTK are expected. The Linux runner is a native GTK application; `helix app` opens a clean app surface rather than a terminal output pane.
+
+## Language features
+
+Helix currently supports signed 64-bit integer `cell`s, arithmetic and comparisons, `pulse` output, numeric `sense` input, `if/else/end`, `while/end`, truthy/falsy conditions, `assert`, file operations, time/random/math utilities, and CPU/memory/GPU adapter queries. Resource limits are opt-in; without a limit, the operating system remains in control. GPU enumeration does not provide GPU compute or VRAM control.
+
+```helix
+helix console
+cell total := 0
+cell i := 1
+while i <= 5
+    total := total + i
+    i := i + 1
+end
+assert total == 15
+pulse "Sum:"
+pulse total
+```
+
+Comments begin with `#` on their own line. Blocks close with `end`. File commands support numeric `{cell}` substitution. `spawn file` does not overwrite an existing file; `append file` appends text; `read file` reads text; and `remove file` removes a file. These operations use the current user's permissions and are not sandboxed.
+
+## Modules and system dialogs
+
+Use `bridge helix` to run another `.hlx` file with the same Helix runtime:
+
+```helix
+helix console
+bridge helix "modules/index.hlx"
+pulse "Back in main.hlx"
+```
+
+The child script runs as a separate process. It must have a valid Helix header and does not share the caller's cells. Relative paths are resolved from the process working directory; in the GUI runner this is set to the selected script's directory.
+
+Native dialogs are available when a program runs under the graphical `helix app` host:
 
 ```helix
 helix app
-app title "Helix — Счётчик"
-app size 700 500
-app button 1 "Добавить"
-app button 2 "Сбросить"
+cell accepted := 0
+dialog "Notice" "This is an information dialog."
+dialog accepted "Confirm" "Continue?"
+if accepted == 1
+    pulse "Yes"
+else
+    pulse "No"
+end
+```
 
+The two-argument form displays an OK dialog. The result-cell form displays Yes/No and stores `1` for Yes or `0` for No. Windows uses `MessageBoxW`; Linux uses GTK. In a console-only run, Helix prints a clear message and stores `0` instead of blocking.
+
+## Native app windows
+
+Declare a title, dimensions, buttons and event handling in the source file:
+
+```helix
+helix app
+app title "Helix Counter"
+app size 700 480
+app button 1 "Add"
+app button 2 "Reset"
 cell count := 0
 cell event := 0
 while true
@@ -40,14 +100,13 @@ while true
             count := 0
         end
     end
-    pulse "Счётчик обновлён"
     pulse count
 end
 ```
 
-`app input` явно оставляет числовое поле ввода рядом с кнопками. Без кнопок окно показывает обычное поле для `sense`. Ограничения первого UI milestone: до шести кнопок, числовые event IDs, один app input/вывод; произвольные layouts, поля произвольных типов, рисование/canvas и мышиные события пока не реализованы. Запускаемый пример: `examples/button_app.hlx`.
+Clicking a button sends its numeric ID to the next `sense`. The first app API is intentionally small: up to six buttons, one numeric input field, a title and a fixed-size window. It does not yet include arbitrary layouts, custom drawing, or general-purpose GUI widgets.
 
-## Bridges: HTML, CSS, JavaScript, C и C++
+## Bridges to other languages
 
 ```helix
 helix console
@@ -58,101 +117,48 @@ bridge c "native/hello.c"
 bridge cpp "native/hello.cpp"
 ```
 
-- `bridge html` открывает страницу системным обработчиком (обычно браузером); HTML может подключать CSS и JS через обычные `<link>`/`<script>`.
-- `bridge css` открывает `.css` системным приложением, связанным с этим типом файла. CSS сам по себе не запускается.
-- `bridge js` запускает `node` / `node.exe`.
-- `bridge c` и `bridge cpp` запускают системные `cc`/`gcc` и `c++`/`g++`: компилируют исходный файл во временную папку, запускают результат и удаляют его.
+HTML and CSS open through the operating system's file association. JavaScript runs with Node.js. C and C++ use installed `cc`/`gcc` and `c++`/`g++` compilers, then run a temporary executable. These tools are not bundled or downloaded. The bridge is a process launcher, not a built-in implementation of those languages or a security sandbox. Run only trusted files.
 
-Инструменты **не включены** и не скачиваются. HTML/CSS требуют системной ассоциации; JavaScript — установленного Node.js; для C/C++ нужен компилятор, доступный через `PATH`. Если tool отсутствует, Helix сообщит об ошибке. На Windows исходник/путь должен быть допустим для Win32 command line. Вызов external bridge исполняет пользовательский код с правами текущего пользователя; запускай только доверенные файлы.
+## Local GGUF models
 
-## Краткий язык
+The `llm` statement delegates inference to llama.cpp; Helix does not bundle the inference engine or model weights and does not download either one. Install `llama.cpp`, make `llama-cli` or `llama` available on `PATH`, and point Helix at an existing local GGUF file:
 
 ```helix
 helix console
-cell total := 0
-cell i := 1
-while i <= 5
-    total := total + i
-    i := i + 1
-end
-pulse "Сумма:"
-pulse total
-pulse logical_and(true, is_prime(13))
+llm "models/instruct.Q4_K_M.gguf" "Explain how Helix cells work." 128
 ```
 
-Доступны signed 64-bit integer cells, арифметика `+ - * / %`, сравнения, `pulse`, числовой `sense`, `if/else/end`, `while/end`, standalone truthy/falsy conditions, файловые команды и 53 числовых built-ins. Комментарии начинаются с `#` на отдельной строке. Блоки закрываются словом `end`.
+The optional final argument is the maximum generated-token count. It defaults to 128 and accepts values from 1 to 8192. Missing models, missing llama.cpp commands, and invalid limits produce an error and a non-zero exit status. Model compatibility, memory use, CPU/GPU offload and generation speed depend on the installed llama.cpp build and the selected model. See [GGUF Models in Helix](docs/GGUF.md).
 
-```helix
-helix console
-cell id := 1
-cell score := -42
-spawn dir "logs_{id}" .
-spawn file "session_{id}.txt" "logs_{id}" "score={score}\n"
-append file "logs_{id}/session_{id}.txt" "id={id}\n"
-pulse file_exists("logs_{id}/session_{id}.txt")
-read file "logs_{id}/session_{id}.txt"
-pulse random(1, 100)
-pulse time_ms()
-pulse sleep_ms(25)
-```
+## Examples and documentation
 
-`spawn file` не перезаписывает существующий файл; `append file` дозаписывает текст; `read file` читает текстовый UTF-8; `remove file` удаляет один указанный файл. `{cell}` подставляет числовую ячейку только в аргументах файловых команд. Файловые операции имеют обычные права пользователя и не являются sandbox.
+- [`examples/hello.hlx`](examples/hello.hlx) — output, arithmetic and `assert`.
+- [`examples/desktop_app.hlx`](examples/desktop_app.hlx) — numeric input in a separate window.
+- [`examples/counter_app.hlx`](examples/counter_app.hlx) — native buttons and event IDs.
+- [`examples/filesystem.hlx`](examples/filesystem.hlx) — files and cell substitutions.
+- [`examples/gguf_prompt.hlx`](examples/gguf_prompt.hlx) — llama.cpp / GGUF invocation.
+- [Beginner's Guide](GUIDE.md).
+- [Helix Syntax for AI Code Generation](AI_INSTRUCTIONS.md) — the only AI-specific document in the repository.
+- [Changelog](CHANGELOG.md).
+- [Build Instructions](docs/BUILDING.md).
 
-## Оборудование и ресурсы
+## Downloads and builds
 
-Доступны `cpu_count()`, `memory_total_mb()`, `memory_available_mb()`, `gpu_count()`, `limit_cpu(n)` и `limit_memory_mb(n)`. Без явного вызова лимитов ресурсы остаются под контролем ОС. GPU-функция только перечисляет адаптеры; GPU kernels и VRAM limits не реализованы. См. `examples/hardware.hlx`.
-
-## Примеры и документы
-
-- `examples/hello.hlx` — первое сообщение и выражения.
-- `examples/desktop_app.hlx` — отдельное окно и `sense`.
-- `examples/button_app.hlx` — native app buttons и event actions.
-- `examples/calculator.hlx` — интерактивный калькулятор.
-- `examples/filesystem.hlx` — файлы и подстановки ячеек.
-- `examples/time_random.hlx` — время, задержки, случайные числа.
-- `examples/hardware.hlx` — CPU/RAM/GPU query и resource limits.
-- [Руководство начинающего](HELIX_0.9.2_GUIDE_RU.txt).
-- [Строгая спецификация для ИИ](HELIX_AI_INSTRUCTIONS_RU.txt).
-- [Что изменилось в 0.9.2](CHANGELOG_RU.txt).
-- [Сборка из исходников](BUILDING_RU.txt).
-- [Оригинальные рекомендации Gemini](GEMINI_RECOMMENDATIONS_RU.txt).
-
-## Установка и запуск
-
-### Windows
-
-Запусти `Helix-Setup-0.9.2-x64.exe`. Установщик запрашивает подтверждение Windows UAC для установки в `Program Files`, создаёт ярлык и ассоциацию `.hlx`. Не запускать установщик молча от администратора: запрос elevation выполняет Windows.
-
-### Linux AppImage
+The current release files are in [`dist/`](dist/). Linux AppImage downloads are user-local: after marking the file executable, `--install` creates an entry for the current user without `sudo`:
 
 ```bash
-chmod +x Helix-0.9.2-x86_64.AppImage
-./Helix-0.9.2-x86_64.AppImage
+chmod +x dist/Helix-0.10.0-x86_64.AppImage
+./dist/Helix-0.10.0-x86_64.AppImage --install
 ```
 
-Интеграция только для текущего Linux-пользователя, без `sudo`:
+The Windows setup requests administrator approval through UAC and installs to Program Files:
 
-```bash
-./Helix-0.9.2-x86_64.AppImage --install
-~/Applications/Helix-0.9.2-x86_64.AppImage --uninstall
+```text
+Helix-Setup-0.10.0-x64.exe
 ```
 
-AppImage копируется в `~/Applications`, desktop entry и icon — в пользовательские каталоги. Системные пакеты, `/usr` и глобальные file associations не изменяются. Можно открыть `.hlx` напрямую, передав его путь аргументом. `helix console linux` при прямом CLI-вызове использует системный терминал.
+Build dependencies and commands are documented in [docs/BUILDING.md](docs/BUILDING.md). Core regressions use `make test`; Xvfb GUI regressions use `make gui-test`.
 
-## Разработка и проверка
+## Current limitations
 
-На Linux нужны NASM, GCC, GTK3 development files и Make; `make test` запускает engine и bridge regressions. `make gui-test` дополнительно требует Xvfb/xdotool. Для Windows cross-build нужны MinGW-w64 и NSIS; сборка AppImage загружает инструменты linuxdeploy/AppImageKit.
-
-```bash
-make test
-make gui-test
-make windows
-make installer
-make appimage
-```
-
-В этой среде выполнены Linux language/bridge tests, GTK GUI tests под Xvfb, а Windows x64 engine/GUI cross-compiled и linked. Целевые CachyOS и Debian 13/14 отдельно на физических компьютерах не запускались. Windows GUI требует практической проверки на Windows.
-
-## Ограничения
-
-Helix 0.9.2 — ранняя экспериментальная версия. Нет пользовательских функций, массивов/коллекций, строковых ячеек и конкатенации, дробных чисел, `for/break/continue`, модулей/import, классов, исключений, полноценного shell/PTY, указателей, GPU-вычислений и VRAM API. `bridge` — простой запуск системной программы, не встроенные реализации этих языков и не sandbox.
+Helix does not yet have user-defined functions, arrays/collections, string-valued cells, floating-point arithmetic, `for`/`break`/`continue`, or a general module/import system. `bridge helix` runs a child script rather than importing its state. The `llm` command streams text from a separate llama.cpp process instead of returning generated text into a Helix cell. The runtime is x86-64; ARM builds are not provided. Linux and Windows release builds are cross-compiled, but GTK interactions have only been automated in a Linux Xvfb environment, and real Windows UI/installer checks remain necessary.

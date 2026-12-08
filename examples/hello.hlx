@@ -1,0 +1,5 @@
+helix console
+pulse "Hello from Helix."
+cell answer := 6 * 7
+assert answer == 42
+pulse answer

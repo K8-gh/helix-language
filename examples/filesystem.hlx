@@ -1,0 +1,8 @@
+helix console
+cell run_id := 10
+spawn dir "helix-data" .
+spawn file "run_{run_id}.txt" "helix-data" "First line\n"
+append file "helix-data/run_{run_id}.txt" "Second line\n"
+read file "helix-data/run_{run_id}.txt"
+pulse file_exists("helix-data/run_{run_id}.txt")
+remove file "helix-data/run_{run_id}.txt"

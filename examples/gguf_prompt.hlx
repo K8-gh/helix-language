@@ -1,0 +1,3 @@
+helix console
+# Place a compatible GGUF file at this path and install llama.cpp separately.
+llm "models/instruct.Q4_K_M.gguf" "Explain how Helix cells work." 128
