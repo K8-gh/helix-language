@@ -1,0 +1,73 @@
+HELIX 0.9.2 — СБОРКА ИЗ ИСХОДНОГО КОДА
+=======================================
+
+Языковой runtime Helix написан на x86-64 NASM Assembly. Python, C++ и установленный
+интерпретатор Python для запуска Helix не нужны. Linux GUI содержит небольшой GTK3
+host, а Windows GUI использует NASM + Win32 API. `src/helix.asm` — общий engine.
+
+СБОРКА И ТЕСТЫ В UBUNTU 24.04 / LINUX X86_64
+---------------------------------------------
+
+Установи инструменты сборки и GTK3 headers:
+
+    sudo apt install nasm gcc make pkg-config libgtk-3-dev
+
+Для Linux CLI, языковых тестов и end-to-end bridge tests:
+
+    make test
+
+Для проверки app окна, Enter-ввода, заданного размера и native button actions в headless display установи
+`xvfb` и `xdotool`, затем выполни:
+
+    make gui-test
+
+Для Windows x64 app и installer cross-build из Linux также нужны MinGW-w64 и NSIS:
+
+    sudo apt install gcc-mingw-w64-x86-64 nsis
+    make windows
+    make installer
+
+Installer будет создан в `dist/Helix-Setup-0.9.2-x64.exe`. Это NSIS setup для
+Windows x64; Windows setup и Linux AppImage собираются раздельно.
+
+Для AppImage нужны интернет-соединение (скрипт скачивает AppImageKit/linuxdeploy) и
+GTK3 development files:
+
+    make appimage
+
+Результат: `dist/Helix-0.9.2-x86_64.AppImage`. Он включает runtime, тёмный Linux
+runner с выбором/перетаскиванием `.hlx`, Run/Stop/Clear, цветным stderr и отдельным
+графическим app-окном с native кнопками, GTK-библиотеки, примеры и документы. Пользователь может добавить ярлык в
+меню Linux без прав администратора:
+
+    ./dist/Helix-0.9.2-x86_64.AppImage --install
+
+Удаление из меню и пользовательской установки:
+
+    ~/Applications/Helix-0.9.2-x86_64.AppImage --uninstall
+
+ФАЙЛЫ ПРОЕКТА
+-------------
+
+- `src/helix.asm` — interpreter/runtime на NASM;
+- `src/helix_terminal.asm` — Windows GUI runner на NASM/Win32;
+- `src/helix_terminal_linux.c` — Linux GTK3 runner;
+- `examples/` — запускаемые `.hlx` программы, включая `desktop_app.hlx`;
+- `tests/smoke.sh` и `tests/bridges.sh` — тесты языка, файлов, control flow и bridge-команд;
+- `tests/gui_smoke.sh` — headless GTK-проверки Enter и native button actions;
+- `packaging/` — AppImage entry point, metadata и сборщик;
+- `setup.nsi` — конфигурация Windows installer;
+- `CHANGELOG_RU.txt` — журнал изменений релиза;
+- `HELIX_0.9.2_GUIDE_RU.txt` — руководство для человека;
+- `HELIX_AI_INSTRUCTIONS_RU.txt` — точная спецификация для кодогенераторов.
+
+Для сборки новой программы создай UTF-8 `.hlx` файл и запусти его CLI runtime или
+установленное приложение. Не запускай недоверенные `.hlx`: filesystem-команды
+выполняются с правами текущего пользователя, ограничениями ОС, без sandbox.
+
+Проверка текущего релиза выполнена в Ubuntu 24.04 x86_64: language/bridge regression tests
+и GTK app-window flow прогнаны под Xvfb, включая `sense` через Enter и native button event;
+Win32 engine, GUI и installer cross-compiled. Реального Windows/Wine runtime-теста не было.
+CachyOS и Debian 13/14 — целевые, но не физически протестированные Linux-системы. `helix app`
+поддерживает окно, заголовок, ограниченный размер и до шести числовых кнопок, но пока не
+является общим GUI framework и не поддерживает произвольные layouts/canvas.
