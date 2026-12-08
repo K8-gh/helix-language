@@ -144,17 +144,17 @@ The optional final argument is the maximum generated-token count. It defaults to
 
 ## Downloads and builds
 
-The current release files are in [`dist/`](dist/). Linux AppImage downloads are user-local: after marking the file executable, `--install` creates an entry for the current user without `sudo`:
+Download Helix 0.10.0 from the [versioned release page](https://github.com/K8-gh/helix-language/releases/tag/v0.10.0). The Windows installer, Linux AppImage, and source archive are attached there. Older versions have separate pages in [all releases](https://github.com/K8-gh/helix-language/releases).
+
+- [Linux x86-64 AppImage](https://github.com/K8-gh/helix-language/releases/latest/download/Helix-0.10.0-x86_64.AppImage)
+- [Windows x64 installer](https://github.com/K8-gh/helix-language/releases/latest/download/Helix-Setup-0.10.0-x64.exe)
+- [Source archive](https://github.com/K8-gh/helix-language/releases/latest/download/Helix-0.10.0-Source.zip)
+
+The Linux AppImage is portable. To add a launcher for the current user without `sudo`:
 
 ```bash
-chmod +x dist/Helix-0.10.0-x86_64.AppImage
-./dist/Helix-0.10.0-x86_64.AppImage --install
-```
-
-The Windows setup requests administrator approval through UAC and installs to Program Files:
-
-```text
-Helix-Setup-0.10.0-x64.exe
+chmod +x Helix-0.10.0-x86_64.AppImage
+./Helix-0.10.0-x86_64.AppImage --install
 ```
 
 Build dependencies and commands are documented in [docs/BUILDING.md](docs/BUILDING.md). Core regressions use `make test`; Xvfb GUI regressions use `make gui-test`.
