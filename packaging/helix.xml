@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="text/x-helix">
+    <comment>Helix source file</comment>
+    <icon name="k8-gh-helix-source"/>
+    <sub-class-of type="text/plain"/>
+    <glob pattern="*.hlx" weight="80"/>
+  </mime-type>
+</mime-info>

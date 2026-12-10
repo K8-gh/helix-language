@@ -5,7 +5,7 @@ WIN_CC ?= x86_64-w64-mingw32-gcc
 CFLAGS ?= -no-pie
 WINFLAGS ?= -municode -static
 
-.PHONY: all linux windows installer appimage test gui-test clean
+.PHONY: all linux windows installer appimage test gui-test linux-mime-test clean
 all: linux
 linux: dist/helix-linux-x86_64
 windows: dist/helix-core.exe dist/helix.exe
@@ -41,6 +41,10 @@ test: dist/helix-linux-x86_64
 	bash tests/smoke.sh ./dist/helix-linux-x86_64
 	bash tests/bridges.sh ./dist/helix-linux-x86_64
 	bash tests/llm.sh ./dist/helix-linux-x86_64
+	bash tests/linux_mime_smoke.sh
+
+linux-mime-test:
+	bash tests/linux_mime_smoke.sh
 
 gui-test: dist/helix-linux-x86_64 dist/helix-terminal-linux
 	HELIX_GUI="$(abspath dist/helix-terminal-linux)" HELIX_CORE="$(abspath dist/helix-linux-x86_64)" bash tests/gui_smoke.sh

@@ -1,4 +1,4 @@
-# Helix 0.11.0 — Beginner's Guide
+# Helix 0.11.1_echo — Beginner's Guide
 
 Helix source files end in `.hlx`. Write Helix statements directly; the runtime is an x86-64 assembly interpreter, not Python. The first line of every program selects where it runs.
 
@@ -64,7 +64,15 @@ while count <= 3
     pulse count
     count := count + 1
 end
+
+cell sum := 0
+for n := 1; n <= 5; n := n + 1
+    sum := sum + n
+end
+assert sum == 15
 ```
+
+The `for` header contains an initializer, a condition, and an update assignment separated by semicolons. The initializer runs once; the update runs after each completed body, before the next condition check. `break` exits the nearest `while` or `for`; `continue` starts its next iteration (including the `for` update).
 
 An `assert` checks that an expression is true. The program continues on success. On failure it prints an error and exits with status 1:
 

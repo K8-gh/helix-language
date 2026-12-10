@@ -54,6 +54,46 @@ xvfb-run -a bash -c '
   trap - EXIT
 ' bash "$GUI" "$CORE" "$SAMPLE"
 
+cat > "$TMP/history.hlx" <<'EOF'
+helix console
+cell first := 0
+cell second := 0
+sense first
+sense second
+if first == second
+    spawn file "history-ok.txt" "." "input history works\n"
+end
+EOF
+
+xvfb-run -a bash -c '
+  set -euo pipefail
+  gui="$1"; core="$2"; sample="$3"; tmp="$4"
+  export HELIX_CORE="$core"
+  cd "$tmp"
+  "$gui" "$sample" >/tmp/helix-gui-history-smoke.log 2>&1 &
+  gui_pid=$!
+  trap "kill $gui_pid 2>/dev/null || true; wait $gui_pid 2>/dev/null || true" EXIT
+  window=""
+  for _ in $(seq 1 100); do
+    window="$(xdotool search --onlyvisible --name "Helix 0.11.1_echo" 2>/dev/null | head -n 1 || true)"
+    [ -n "$window" ] && break
+    sleep 0.1
+  done
+  test -n "$window" || { cat /tmp/helix-gui-history-smoke.log >&2; echo "Helix console did not open" >&2; exit 1; }
+  xdotool windowfocus --sync "$window"
+  xdotool type --clearmodifiers --delay 10 "42"
+  xdotool key Return
+  sleep 0.2
+  xdotool key Up Return
+  for _ in $(seq 1 100); do
+    [ -f "$tmp/history-ok.txt" ] && break
+    sleep 0.1
+  done
+  test -f "$tmp/history-ok.txt" || { cat /tmp/helix-gui-history-smoke.log >&2; echo "Up-arrow input history did not resend the last entry" >&2; exit 1; }
+  grep -qx "input history works" "$tmp/history-ok.txt"
+  echo "Helix console input history + Enter: OK"
+' bash "$GUI" "$CORE" "$TMP/history.hlx" "$TMP"
+
 cat > "$TMP/buttons.hlx" <<'EOF'
 helix app
 app title "Helix Button Smoke Test"

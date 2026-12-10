@@ -1,4 +1,4 @@
-; Helix bootstrap 0.11.0 — x86-64 assembly interpreter.
+; Helix bootstrap 0.11.1_echo — x86-64 assembly interpreter.
 ; The language scanner/parser/runtime below are written in NASM, not C/C++/Python.
 ; C runtime calls are used only as OS/file/console adapters.
 
@@ -118,8 +118,8 @@ console_backend_linux: db 'linux', 0
 gpu_sysfs_prefix: db '/sys/class/drm/card', 0
 gpu_sysfs_suffix: db '/device', 0
 fmt_usage:      db 'Usage: helix [--test] <program.hlx>', 10, 'Try "helix --help" for more information.', 10, 0
-fmt_version:    db 'Helix 0.11.0 (x86-64 NASM runtime)', 10, 0
-fmt_help:       db 'Helix 0.11.0', 10, 'Usage: helix <program.hlx>', 10, '       helix --test <program.hlx>', 10, '       helix --version', 10, '       helix --help', 10, 10, 'Language commands include cell, pulse, sense, if/else/end, while/end, test/endtest, file operations, bridge, dialog, and llm.', 10, 'Python and other language bridges use installed system tools; Helix does not bundle them.', 10, 'GGUF inference uses an installed llama.cpp CLI; Helix does not bundle model files or llama.cpp.', 10, 0
+fmt_version:    db 'Helix 0.11.1_echo (x86-64 NASM runtime)', 10, 0
+fmt_help:       db 'Helix 0.11.1_echo', 10, 'Usage: helix <program.hlx>', 10, '       helix --test <program.hlx>', 10, '       helix --version', 10, '       helix --help', 10, 10, 'Language commands include cell, pulse, sense, if/else/end, while, for, break, continue, test/endtest, file operations, bridge, dialog, and llm.', 10, 'Python and other language bridges use installed system tools; Helix does not bundle them.', 10, 'GGUF inference uses an installed llama.cpp CLI; Helix does not bundle model files or llama.cpp.', 10, 0
 cli_version:   db '--version',0
 cli_help:      db '--help',0
 cli_test:      db '--test',0
@@ -309,8 +309,10 @@ if_depth:       resq 1
 if_frame_index: resq 1
 condition_left: resq 1
 condition_right: resq 1
+for_condition_cursor: resq 1
 line_start_offset: resq 1
 condition_operator: resb 1
+condition_delimiter: resb 1
 active_flag:    resb 1
 console_mode:   resq 1
 if_parent:      resb 64
@@ -4499,19 +4501,79 @@ process_line:
     je .handle_if
 .check_while:
     cmp byte [rsi], 'w'
-    jne .check_else
+    jne .check_for
     cmp byte [rsi+1], 'h'
-    jne .check_else
+    jne .check_for
     cmp byte [rsi+2], 'i'
-    jne .check_else
+    jne .check_for
     cmp byte [rsi+3], 'l'
-    jne .check_else
+    jne .check_for
     cmp byte [rsi+4], 'e'
-    jne .check_else
+    jne .check_for
     cmp byte [rsi+5], ' '
     je .handle_while
     cmp byte [rsi+5], 9
     je .handle_while
+    jmp .check_for
+.check_for:
+    cmp byte [rsi], 'f'
+    jne .check_loop_control
+    cmp byte [rsi+1], 'o'
+    jne .check_loop_control
+    cmp byte [rsi+2], 'r'
+    jne .check_loop_control
+    cmp byte [rsi+3], ' '
+    je .handle_for
+    cmp byte [rsi+3], 9
+    je .handle_for
+.check_loop_control:
+    cmp byte [rsi], 'b'
+    jne .check_continue
+    cmp byte [rsi+1], 'r'
+    jne .check_continue
+    cmp byte [rsi+2], 'e'
+    jne .check_continue
+    cmp byte [rsi+3], 'a'
+    jne .check_continue
+    cmp byte [rsi+4], 'k'
+    jne .check_continue
+    cmp byte [rsi+5], ' '
+    je .handle_break
+    cmp byte [rsi+5], 9
+    je .handle_break
+    cmp byte [rsi+5], 10
+    je .handle_break
+    cmp byte [rsi+5], 13
+    je .handle_break
+    cmp byte [rsi+5], 0
+    je .handle_break
+.check_continue:
+    cmp byte [rsi], 'c'
+    jne .check_else
+    cmp byte [rsi+1], 'o'
+    jne .check_else
+    cmp byte [rsi+2], 'n'
+    jne .check_else
+    cmp byte [rsi+3], 't'
+    jne .check_else
+    cmp byte [rsi+4], 'i'
+    jne .check_else
+    cmp byte [rsi+5], 'n'
+    jne .check_else
+    cmp byte [rsi+6], 'u'
+    jne .check_else
+    cmp byte [rsi+7], 'e'
+    jne .check_else
+    cmp byte [rsi+8], ' '
+    je .handle_continue
+    cmp byte [rsi+8], 9
+    je .handle_continue
+    cmp byte [rsi+8], 10
+    je .handle_continue
+    cmp byte [rsi+8], 13
+    je .handle_continue
+    cmp byte [rsi+8], 0
+    je .handle_continue
 .check_else:
     cmp byte [rsi], 'e'
     jne .ordinary
@@ -4878,6 +4940,8 @@ process_line:
     call copy_target
     call skip_spaces
     mov rsi, [cursor]
+    cmp byte [rsi], '='
+    je .assignment_equals
     cmp byte [rsi], ':'
     jne error_syntax
     inc qword [cursor]
@@ -4885,6 +4949,10 @@ process_line:
     cmp byte [rsi], '='
     jne error_syntax
     inc qword [cursor]
+    jmp .assignment_expression
+.assignment_equals:
+    inc qword [cursor]
+.assignment_expression:
     call eval_expr
     mov [pending_value], rax
     call ensure_line_end
@@ -5058,6 +5126,246 @@ process_line:
     lea r10, [rel if_condition]
     mov byte [r10+r11], 0
     jmp .return
+.handle_for:
+    add qword [cursor], 3
+    call skip_spaces
+    mov rax, [if_depth]
+    test rax, rax
+    jz .new_for
+    dec rax
+    lea r10, [rel if_type]
+    cmp byte [r10+rax], 2
+    jne .new_for
+    lea r10, [rel while_line_offset]
+    mov rdx, [line_start_offset]
+    cmp [r10+rax*8], rdx
+    jne .new_for
+    mov [if_frame_index], rax
+    cmp byte [active_flag], 0
+    je .inactive_for_repeat
+    ; Skip the already-evaluated initializer and condition clauses.
+    mov rsi, [cursor]
+.skip_for_init:
+    mov al, [rsi]
+    cmp al, ';'
+    je .for_first_separator
+    cmp al, 0
+    je error_syntax
+    cmp al, 10
+    je error_syntax
+    inc rsi
+    jmp .skip_for_init
+.for_first_separator:
+    lea rax, [rsi+1]
+    mov [for_condition_cursor], rax
+    lea rsi, [rsi+1]
+.skip_for_condition:
+    mov al, [rsi]
+    cmp al, ';'
+    je .for_second_separator
+    cmp al, 0
+    je error_syntax
+    cmp al, 10
+    je error_syntax
+    inc rsi
+    jmp .skip_for_condition
+.for_second_separator:
+    lea rax, [rsi+1]
+    mov [cursor], rax
+    call skip_spaces
+    call parse_identifier
+    test eax, eax
+    jz error_syntax
+    call copy_target
+    call skip_spaces
+    mov rsi, [cursor]
+    cmp byte [rsi], ':'
+    jne error_syntax
+    inc qword [cursor]
+    mov rsi, [cursor]
+    cmp byte [rsi], '='
+    jne error_syntax
+    inc qword [cursor]
+    call eval_expr
+    mov [pending_value], rax
+    call ensure_line_end
+    call restore_target
+    call set_variable
+    mov rax, [for_condition_cursor]
+    mov [cursor], rax
+    mov byte [condition_delimiter], ';'
+    call eval_condition
+    mov byte [condition_delimiter], 0
+    mov r11, [if_frame_index]
+    lea r10, [rel if_condition]
+    mov [r10+r11], al
+    mov [active_flag], al
+    jmp .return
+.inactive_for_repeat:
+    mov r11, [if_frame_index]
+    lea r10, [rel if_condition]
+    mov byte [r10+r11], 0
+    mov byte [active_flag], 0
+    jmp .return
+.new_for:
+    mov rax, [if_depth]
+    cmp rax, 64
+    jae error_syntax
+    mov [if_frame_index], rax
+    lea r11, [rel if_parent]
+    mov dl, [active_flag]
+    mov [r11+rax], dl
+    lea r11, [rel if_type]
+    mov byte [r11+rax], 2
+    lea r11, [rel if_condition]
+    mov byte [r11+rax], 0
+    lea r11, [rel if_else_seen]
+    mov byte [r11+rax], 0
+    lea r11, [rel while_line_offset]
+    mov rdx, [line_start_offset]
+    mov [r11+rax*8], rdx
+    inc qword [if_depth]
+    cmp byte [active_flag], 0
+    je .inactive_for
+    call parse_identifier
+    test eax, eax
+    jz error_syntax
+    call copy_target
+    call skip_spaces
+    mov rsi, [cursor]
+    cmp byte [rsi], ':'
+    jne error_syntax
+    inc qword [cursor]
+    mov rsi, [cursor]
+    cmp byte [rsi], '='
+    jne error_syntax
+    inc qword [cursor]
+    call eval_expr
+    mov [pending_value], rax
+    call skip_spaces
+    mov rsi, [cursor]
+    cmp byte [rsi], ';'
+    jne error_syntax
+    inc qword [cursor]
+    call restore_target
+    mov rax, [pending_value]
+    call set_variable
+    mov byte [condition_delimiter], ';'
+    call eval_condition
+    mov byte [condition_delimiter], 0
+    mov r11, [if_frame_index]
+    lea r10, [rel if_condition]
+    mov [r10+r11], al
+    mov rsi, [cursor]
+    cmp byte [rsi], ';'
+    jne error_syntax
+    inc qword [cursor]
+    call skip_spaces
+    call parse_identifier
+    test eax, eax
+    jz error_syntax
+    call copy_target
+    call skip_spaces
+    mov rsi, [cursor]
+    cmp byte [rsi], ':'
+    jne error_syntax
+    inc qword [cursor]
+    mov rsi, [cursor]
+    cmp byte [rsi], '='
+    jne error_syntax
+    inc qword [cursor]
+    call skip_spaces
+    mov rsi, [cursor]
+    cmp byte [rsi], 0
+    je error_syntax
+    cmp byte [rsi], 10
+    je error_syntax
+    cmp byte [rsi], 13
+    je error_syntax
+.skip_initial_for_update:
+    cmp byte [rsi], 0
+    je .initial_for_update_end
+    cmp byte [rsi], 10
+    je .initial_for_update_end
+    cmp byte [rsi], 13
+    je .initial_for_update_end
+    inc rsi
+    jmp .skip_initial_for_update
+.initial_for_update_end:
+    mov [cursor], rsi
+    call ensure_line_end
+    mov r11, [if_frame_index]
+    lea r10, [rel if_condition]
+    mov al, [r10+r11]
+    mov [active_flag], al
+    jmp .return
+.inactive_for:
+    mov r11, [if_frame_index]
+    lea r10, [rel if_condition]
+    mov byte [r10+r11], 0
+    jmp .return
+.handle_break:
+    add qword [cursor], 5
+    cmp byte [active_flag], 0
+    je .return
+    call ensure_line_end
+    mov rax, [if_depth]
+.break_find_loop:
+    test rax, rax
+    jz error_syntax
+    dec rax
+    lea r10, [rel if_type]
+    cmp byte [r10+rax], 0
+    je .break_find_loop
+    mov [if_frame_index], rax
+    lea r10, [rel if_condition]
+    mov byte [r10+rax], 0
+    mov rax, [if_frame_index]
+    inc rax
+    mov rcx, [if_depth]
+.break_disable_children:
+    cmp rax, rcx
+    jae .break_done
+    lea r10, [rel if_parent]
+    mov byte [r10+rax], 0
+    inc rax
+    jmp .break_disable_children
+.break_done:
+    mov byte [active_flag], 0
+    jmp .return
+.handle_continue:
+    add qword [cursor], 8
+    cmp byte [active_flag], 0
+    je .return
+    call ensure_line_end
+    mov rax, [if_depth]
+.continue_find_loop:
+    test rax, rax
+    jz error_syntax
+    dec rax
+    lea r10, [rel if_type]
+    cmp byte [r10+rax], 0
+    je .continue_find_loop
+    mov [if_frame_index], rax
+    lea r10, [rel if_parent]
+    mov dl, [r10+rax]
+    mov [active_flag], dl
+    lea r10, [rel while_line_offset]
+    mov rsi, [r10+rax*8]
+    mov rdi, [file_value]
+%ifdef WIN_BUILD
+    mov rcx, rdi
+    mov rdx, rsi
+    xor r8d, r8d
+%else
+    xor edx, edx
+%endif
+    lea r10, [rel if_frame_index]
+    mov rax, [r10]
+    inc rax
+    mov [if_depth], rax
+    call fseek
+    jmp .return
 .handle_else:
     add qword [cursor], 4
     call ensure_line_end
@@ -5093,8 +5401,8 @@ process_line:
     dec rax
     mov [if_frame_index], rax
     lea r10, [rel if_type]
-    cmp byte [r10+rax], 1
-    jne .close_if
+    cmp byte [r10+rax], 0
+    je .close_if
     lea r10, [rel if_condition]
     cmp byte [r10+rax], 0
     je .close_if
@@ -5191,6 +5499,8 @@ eval_condition:
     je .truthy
     cmp al, 13
     je .truthy
+    cmp al, [condition_delimiter]
+    je .truthy
     cmp al, '='
     je .equal
     cmp al, '!'
@@ -5205,10 +5515,7 @@ eval_condition:
     test rax, rax
     setne al
     movzx eax, al
-    push rax
-    call ensure_line_end
-    pop rax
-    ret
+    jmp .condition_done
 .equal:
     cmp byte [rsi+1], '='
     jne error_syntax
@@ -5288,8 +5595,18 @@ eval_condition:
     setge al
 .comparison_done:
     movzx eax, al
+.condition_done:
     push rax
+    cmp byte [condition_delimiter], ';'
+    jne .line_end_check
+    call skip_spaces
+    mov rsi, [cursor]
+    cmp byte [rsi], ';'
+    jne error_syntax
+    jmp .condition_return
+.line_end_check:
     call ensure_line_end
+.condition_return:
     pop rax
     ret
 

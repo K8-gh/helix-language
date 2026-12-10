@@ -3,10 +3,17 @@ set -eu
 APPDIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
 CORE="$APPDIR/usr/bin/helix-linux-x86_64"
 DATA_HOME="${XDG_DATA_HOME:-$HOME/.local/share}"
+CONFIG_HOME="${XDG_CONFIG_HOME:-$HOME/.config}"
 APPLICATIONS="$DATA_HOME/applications"
 ICONS="$DATA_HOME/icons/hicolor/scalable/apps"
+FILE_ICON_DIR="$DATA_HOME/icons/hicolor/512x512/mimetypes"
+FILE_ICON="$FILE_ICON_DIR/k8-gh-helix-source.png"
+MIME_PACKAGE="$DATA_HOME/mime/packages/k8-gh-helix.xml"
+MIME_STATE_DIR="$CONFIG_HOME/helix"
+MIME_PREVIOUS="$MIME_STATE_DIR/previous-text-x-helix-handler"
+MIME_TYPE="text/x-helix"
 INSTALL_DIR="$HOME/Applications"
-INSTALL_IMAGE="$INSTALL_DIR/Helix-0.11.0-x86_64.AppImage"
+INSTALL_IMAGE="$INSTALL_DIR/Helix-0.11.1_echo-x86_64.AppImage"
 DESKTOP_FILE="$APPLICATIONS/helix.desktop"
 ICON_FILE="$ICONS/helix.svg"
 export APPDIR
@@ -18,13 +25,88 @@ update_desktop_cache() {
     fi
 }
 
+update_mime_cache() {
+    if command -v update-mime-database >/dev/null 2>&1; then
+        update-mime-database "$DATA_HOME/mime" >/dev/null 2>&1 || true
+    fi
+}
+
+register_helix_mime() {
+    mkdir -p "$(dirname -- "$MIME_PACKAGE")" "$MIME_STATE_DIR"
+    if command -v xdg-mime >/dev/null 2>&1; then
+        current="$(xdg-mime query default "$MIME_TYPE" 2>/dev/null || true)"
+        if [ ! -f "$MIME_PREVIOUS" ]; then
+            previous="$current"
+            if [ -z "$previous" ] || [ "$previous" = "helix.desktop" ]; then
+                previous="$(xdg-mime query default text/plain 2>/dev/null || true)"
+            fi
+            printf '%s\n' "$previous" >"$MIME_PREVIOUS"
+        elif [ "$current" != "helix.desktop" ]; then
+            # The user changed the default since the last install; honor the newer choice.
+            printf '%s\n' "$current" >"$MIME_PREVIOUS"
+        fi
+    elif [ ! -f "$MIME_PREVIOUS" ]; then
+        : >"$MIME_PREVIOUS"
+    fi
+    cp -- "$APPDIR/usr/share/mime/packages/helix.xml" "$MIME_PACKAGE"
+    update_mime_cache
+    if command -v xdg-mime >/dev/null 2>&1; then
+        xdg-mime default helix.desktop "$MIME_TYPE" >/dev/null 2>&1 || true
+    fi
+}
+
+unregister_helix_mime() {
+    current=""
+    if command -v xdg-mime >/dev/null 2>&1; then
+        current="$(xdg-mime query default "$MIME_TYPE" 2>/dev/null || true)"
+    fi
+    if [ "$current" = "helix.desktop" ]; then
+        previous=""
+        if [ -f "$MIME_PREVIOUS" ]; then
+            previous="$(cat "$MIME_PREVIOUS")"
+        fi
+        if [ -n "$previous" ] && [ "$previous" != "helix.desktop" ] && command -v xdg-mime >/dev/null 2>&1; then
+            xdg-mime default "$previous" "$MIME_TYPE" >/dev/null 2>&1 || true
+        else
+            remove_helix_default_entry "$CONFIG_HOME/mimeapps.list"
+            remove_helix_default_entry "$DATA_HOME/applications/mimeapps.list"
+        fi
+    elif ! command -v xdg-mime >/dev/null 2>&1; then
+        remove_helix_default_entry "$CONFIG_HOME/mimeapps.list"
+        remove_helix_default_entry "$DATA_HOME/applications/mimeapps.list"
+    fi
+    rm -f -- "$MIME_PACKAGE" "$MIME_PREVIOUS"
+    rmdir "$MIME_STATE_DIR" 2>/dev/null || true
+    update_mime_cache
+}
+
+remove_helix_default_entry() {
+    prefs="$1"
+    [ -f "$prefs" ] || return 0
+    temp="$prefs.helix-$$"
+    awk -v key="$MIME_TYPE" '
+        /^\[/ { section = $0 }
+        section == "[Default Applications]" && index($0, key "=") == 1 {
+            value = substr($0, length(key) + 2)
+            count = split(value, apps, ";")
+            kept = ""
+            for (i = 1; i <= count; i++)
+                if (apps[i] != "" && apps[i] != "helix.desktop") kept = kept apps[i] ";"
+            if (kept != "") print key "=" kept
+            next
+        }
+        { print }
+    ' "$prefs" >"$temp" && mv -f -- "$temp" "$prefs"
+    rm -f -- "$temp"
+}
+
 case "${1:-}" in
     --install)
         if [ -z "${APPIMAGE:-}" ] || [ ! -f "$APPIMAGE" ]; then
             echo "Could not determine the AppImage file to install." >&2
             exit 1
         fi
-        mkdir -p "$INSTALL_DIR" "$APPLICATIONS" "$ICONS"
+        mkdir -p "$INSTALL_DIR" "$APPLICATIONS" "$ICONS" "$FILE_ICON_DIR"
         source_path="$(readlink -f -- "$APPIMAGE")"
         installed_path="$(readlink -f -- "$INSTALL_IMAGE" 2>/dev/null || true)"
         if [ "$source_path" != "$installed_path" ]; then
@@ -34,16 +116,18 @@ case "${1:-}" in
             mv -f -- "$temp_image" "$INSTALL_IMAGE"
         fi
         cp -- "$APPDIR/helix.svg" "$ICON_FILE"
+        cp -- "$APPDIR/usr/share/icons/hicolor/512x512/mimetypes/k8-gh-helix-source.png" "$FILE_ICON"
         cat >"$DESKTOP_FILE" <<EOF
 [Desktop Entry]
 Type=Application
-Name=Helix 0.11.0
+Name=Helix 0.11.1_echo
 Comment=An x86-64 programming language and runtime
-Exec="$INSTALL_IMAGE" %F
+Exec="$INSTALL_IMAGE" %f
 Icon=helix
 Terminal=false
 Categories=Development;IDE;
 StartupNotify=true
+MimeType=text/x-helix;
 Actions=Uninstall;
 
 [Desktop Action Uninstall]
@@ -51,18 +135,20 @@ Name=Uninstall Helix
 Exec="$INSTALL_IMAGE" --uninstall
 EOF
         update_desktop_cache
+        register_helix_mime
         printf 'Helix was installed for the current user.\nApplication: %s\nMenu entry: %s\nTo uninstall: %s --uninstall\n' \
             "$INSTALL_IMAGE" "$DESKTOP_FILE" "$INSTALL_IMAGE"
         exit 0
         ;;
     --uninstall)
-        rm -f -- "$DESKTOP_FILE" "$ICON_FILE" "$INSTALL_IMAGE"
+        unregister_helix_mime
+        rm -f -- "$DESKTOP_FILE" "$ICON_FILE" "$FILE_ICON" "$INSTALL_IMAGE"
         update_desktop_cache
         printf 'Helix was uninstalled for the current user. The AppImage used to run this command was not removed unless it was in ~/Applications.\n'
         exit 0
         ;;
     --help|-h)
-        printf 'Helix 0.11.0\nRun: %s [program.hlx]\nInstall for the current user: %s --install\nUninstall: %s --uninstall\n' \
+        printf 'Helix 0.11.1_echo\nRun: %s [program.hlx]\nInstall for the current user: %s --install\nUninstall: %s --uninstall\n' \
             "$0" "$0" "$0"
         exit 0
         ;;

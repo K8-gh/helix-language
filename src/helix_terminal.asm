@@ -1,4 +1,4 @@
-; Helix 0.11.0 — integrated Win32 runner front-end, written in NASM.
+; Helix 0.11.1_echo — integrated Win32 runner front-end, written in NASM.
 ; The language engine ships as an internal sibling helper executable.
 
 default rel
@@ -19,6 +19,7 @@ extern SendMessageW
 extern GetWindowTextW
 extern SetWindowTextW
 extern SetFocus
+extern GetKeyState
 extern PostQuitMessage
 extern SetTimer
 extern GetOpenFileNameW
@@ -73,6 +74,12 @@ extern ReadFile
 %define HANDLE_FLAG_INHERIT 1
 %define GWLP_WNDPROC -4
 %define VK_RETURN 13
+%define VK_CONTROL 0x11
+%define VK_UP 0x26
+%define VK_DOWN 0x28
+%define VK_O 0x4F
+%define VK_L 0x4C
+%define VK_C 0x43
 %define OFN_FILEMUSTEXIST 0x00001000
 %define OFN_PATHMUSTEXIST 0x00000800
 %define OFN_EXPLORER 0x00080000
@@ -87,6 +94,7 @@ extern ReadFile
 %define ID_INPUT_LABEL 107
 %define ID_STOP 108
 %define ID_CLEAR 109
+%define ID_STATUS 110
 %define ID_APP_BUTTON_BASE 200
 %define MAX_APP_BUTTONS 6
 
@@ -131,7 +139,7 @@ extern ReadFile
 
 section .rdata
 class_name: dw 72,101,108,105,120,48,49,48,48,0
-window_title: dw 72,101,108,105,120,32,48,46,49,48,46,48,32,45,32,84,101,114,109,105,110,97,108,0
+window_title: dw 72,101,108,105,120,32,48,46,49,49,46,49,95,101,99,104,111,32,45,32,67,111,110,115,111,108,101,0
 class_edit:     dw 'E','D','I','T',0
 class_button:   dw 'B','U','T','T','O','N',0
 class_static:   dw 'S','T','A','T','I','C',0
@@ -146,7 +154,14 @@ text_input_label: dw 73,110,112,117,116,32,40,69,110,116,101,114,41,58,0
 text_app_input_label: dw 65,112,112,32,105,110,112,117,116,32,40,69,110,116,101,114,41,58,0
 text_app_title: dw 72,101,108,105,120,32,65,112,112,0
 text_empty: dw 0
-text_welcome: dw 72,101,108,105,120,32,84,101,114,109,105,110,97,108,32,48,46,49,48,46,48,13,10,83,101,108,101,99,116,32,97,110,32,46,104,108,120,32,102,105,108,101,32,97,110,100,32,99,108,105,99,107,32,82,117,110,46,13,10,73,110,112,117,116,32,105,115,32,115,101,110,116,32,119,104,101,110,32,121,111,117,32,112,114,101,115,115,32,69,110,116,101,114,46,13,10,0
+text_welcome: dw 72,69,76,73,88,32,67,79,78,83,79,76,69,32,48,46,49,49,46,49,95,101,99,104,111,13,10,67,104,111,111,115,101,32,97,110,32,46,104,108,120,32,102,105,108,101,32,97,110,100,32,99,108,105,99,107,32,82,117,110,46,13,10,69,110,116,101,114,32,115,101,110,100,115,32,105,110,112,117,116,59,32,85,112,47,68,111,119,110,32,114,101,99,97,108,108,115,32,105,110,112,117,116,46,32,67,116,114,108,43,79,32,111,112,101,110,115,44,32,67,116,114,108,43,69,110,116,101,114,32,114,117,110,115,44,32,67,116,114,108,43,76,32,99,108,101,97,114,115,44,32,67,116,114,108,43,67,32,115,116,111,112,115,46,13,10,0
+text_status_ready: dw 82,69,65,68,89,32,124,32,99,104,111,111,115,101,32,97,110,32,46,104,108,120,32,102,105,108,101,0
+text_status_running: dw 82,85,78,78,73,78,71,0
+text_status_stopping: dw 83,84,79,80,80,73,78,71,0
+text_status_finished: dw 70,73,78,73,83,72,69,68,0
+text_status_error: dw 69,82,82,79,82,0
+text_status_input: dw 73,78,80,85,84,32,83,69,78,84,0
+text_status_cleared: dw 79,85,84,80,85,84,32,67,76,69,65,82,69,68,0
 text_no_file: dw 67,104,111,111,115,101,32,97,110,32,46,104,108,120,32,102,105,108,101,32,102,105,114,115,116,46,13,10,0
 text_busy: dw 65,32,72,101,108,105,120,32,112,114,111,103,114,97,109,32,105,115,32,97,108,114,101,97,100,121,32,114,117,110,110,105,110,103,46,13,10,0
 text_start_error: dw 67,111,117,108,100,32,110,111,116,32,102,105,110,100,32,111,114,32,115,116,97,114,116,32,116,104,101,32,72,101,108,105,120,32,114,117,110,116,105,109,101,46,13,10,0
@@ -189,6 +204,7 @@ main_window:    resq 1
 path_hwnd:      resq 1
 path_label_hwnd:resq 1
 output_hwnd:    resq 1
+status_hwnd:    resq 1
 input_hwnd:     resq 1
 input_label_hwnd:resq 1
 run_hwnd:       resq 1
@@ -237,6 +253,10 @@ pending_utf8:   resb 65536
 pending_length: resq 1
 convert_length: resq 1
 user_wide:      resw 1024
+history_storage: resw 16384
+history_draft:  resw 1024
+history_count:  resd 1
+history_position: resd 1
 user_utf8:      resb 4096
 echo_wide:      resw 1100
 append_pointer: resq 1
@@ -384,6 +404,7 @@ HelixWndProc:
 .create:
     mov rax, [window_current]
     mov [main_window], rax
+    mov dword [history_position], -1
     mov rax, [instance_value]
     ; path label
     CONTROL (WS_CHILD | WS_VISIBLE), class_static, text_path, 15, 15, 155, 28, 0
@@ -414,8 +435,12 @@ HelixWndProc:
     mov rcx, rax
     call set_terminal_font
     ; output pane
-    CONTROL (WS_CHILD | WS_VISIBLE | WS_BORDER | WS_VSCROLL | ES_MULTILINE | ES_AUTOVSCROLL | ES_READONLY), class_edit, text_empty, 15, 55, 1150, 570, ID_OUTPUT
+    CONTROL (WS_CHILD | WS_VISIBLE | WS_BORDER | WS_VSCROLL | ES_MULTILINE | ES_AUTOVSCROLL | ES_READONLY), class_edit, text_empty, 15, 55, 1150, 545, ID_OUTPUT
     mov [output_hwnd], rax
+    mov rcx, rax
+    call set_terminal_font
+    CONTROL (WS_CHILD | WS_VISIBLE), class_static, text_status_ready, 15, 610, 1150, 24, ID_STATUS
+    mov [status_hwnd], rax
     mov rcx, rax
     call set_terminal_font
     ; input label and input field
@@ -447,7 +472,11 @@ HelixWndProc:
     call append_text
     call load_startup_file
     test eax, eax
-    jz .create_done
+    jnz .start_initial
+    mov rcx, [input_hwnd]
+    call SetFocus
+    jmp .create_done
+.start_initial:
     mov rcx, [path_hwnd]
     lea rdx, [rel startup_file]
     call SetWindowTextW
@@ -503,6 +532,8 @@ HelixWndProc:
     mov rcx, [output_hwnd]
     lea rdx, [rel text_empty]
     call SetWindowTextW
+    lea rcx, [rel text_status_cleared]
+    call set_status
     xor eax, eax
     WEPILOGUE
 .timer:
@@ -543,15 +574,23 @@ resize_controls:
     jb .done
     cmp qword [output_hwnd], 0
     je .done
-    ; Output pane grows with the client area.
+    ; Output pane grows with the client area and leaves room for status/input rows.
     mov rcx, [output_hwnd]
     mov edx, 15
     mov r8d, 55
     mov r9d, ebx
     sub r9d, 30
     mov edi, esi
-    sub edi, 125
+    sub edi, 155
     mov dword [rsp+32], edi
+    call MoveWindow
+    mov rcx, [status_hwnd]
+    mov edx, 15
+    mov r8d, esi
+    sub r8d, 90
+    mov r9d, ebx
+    sub r9d, 30
+    mov dword [rsp+32], 24
     call MoveWindow
     ; File path width; fixed-width action buttons hug the right edge.
     mov rcx, [path_hwnd]
@@ -624,8 +663,57 @@ InputWndProc:
     cmp edx, WM_KEYDOWN
     jne .check_char
     cmp r8d, VK_RETURN
-    jne .forward
+    je .enter
+    cmp r8d, VK_UP
+    je .history_up
+    cmp r8d, VK_DOWN
+    je .history_down
+    mov ecx, VK_CONTROL
+    call GetKeyState
+    test ax, 0x8000
+    jz .forward
+    mov eax, [input_msg_wparam]
+    cmp eax, VK_O
+    je .browse
+    cmp eax, VK_L
+    je .clear
+    cmp eax, VK_C
+    je .stop
+    jmp .forward
+.enter:
+    cmp qword [process_handle], 0
+    je .run
+    cmp dword [child_done], 0
+    jne .run
     call send_input
+    xor eax, eax
+    WEPILOGUE
+.run:
+    call start_program
+    xor eax, eax
+    WEPILOGUE
+.history_up:
+    call recall_history_up
+    xor eax, eax
+    WEPILOGUE
+.history_down:
+    call recall_history_down
+    xor eax, eax
+    WEPILOGUE
+.browse:
+    call browse_program
+    xor eax, eax
+    WEPILOGUE
+.clear:
+    mov rcx, [output_hwnd]
+    lea rdx, [rel text_empty]
+    call SetWindowTextW
+    lea rcx, [rel text_status_cleared]
+    call set_status
+    xor eax, eax
+    WEPILOGUE
+.stop:
+    call stop_program
     xor eax, eax
     WEPILOGUE
 .check_char:
@@ -643,6 +731,95 @@ InputWndProc:
     mov rax, [input_msg_lparam]
     mov [rsp+32], rax
     call CallWindowProcW
+    WEPILOGUE
+
+recall_history_up:
+    WPROLOGUE
+    mov eax, [history_count]
+    test eax, eax
+    jz .done
+    mov ebx, [history_position]
+    cmp ebx, -1
+    jne .previous
+    mov rcx, [input_hwnd]
+    lea rdx, [rel history_draft]
+    mov r8d, 1024
+    call GetWindowTextW
+    mov eax, [history_count]
+    dec eax
+    mov ebx, eax
+    mov [history_position], eax
+    jmp .display
+.previous:
+    test ebx, ebx
+    jz .display
+    dec ebx
+    mov [history_position], ebx
+.display:
+    imul rax, rbx, 2048
+    lea rdx, [rel history_storage]
+    add rdx, rax
+    mov rcx, [input_hwnd]
+    call SetWindowTextW
+    mov rcx, [input_hwnd]
+    mov edx, EM_SETSEL
+    mov r8, -1
+    mov r9, -1
+    call SendMessageW
+.done:
+    WEPILOGUE
+
+recall_history_down:
+    WPROLOGUE
+    mov ebx, [history_position]
+    cmp ebx, -1
+    je .done
+    lea eax, [ebx+1]
+    cmp eax, [history_count]
+    jae .restore_draft
+    mov ebx, eax
+    mov [history_position], ebx
+    imul rax, rbx, 2048
+    lea rdx, [rel history_storage]
+    add rdx, rax
+    jmp .display
+.restore_draft:
+    mov dword [history_position], -1
+    lea rdx, [rel history_draft]
+.display:
+    mov rcx, [input_hwnd]
+    call SetWindowTextW
+    mov rcx, [input_hwnd]
+    mov edx, EM_SETSEL
+    mov r8, -1
+    mov r9, -1
+    call SendMessageW
+.done:
+    WEPILOGUE
+
+record_input_history:
+    WPROLOGUE
+    mov eax, [history_count]
+    cmp eax, 16
+    jb .append
+    lea rsi, [rel history_storage+2048]
+    lea rdi, [rel history_storage]
+    mov ecx, 15*1024
+    rep movsw
+    mov ebx, 15
+    jmp .copy
+.append:
+    mov ebx, eax
+    inc dword [history_count]
+.copy:
+    imul rax, rbx, 2048
+    lea rdi, [rel history_storage]
+    add rdi, rax
+    lea rsi, [rel user_wide]
+    mov ecx, 1024
+    rep movsw
+    mov dword [history_position], -1
+.done:
     WEPILOGUE
 
 set_terminal_font:
@@ -666,6 +843,16 @@ append_text:
     mov r8d, 1
     mov r9, [append_pointer]
     call SendMessageW
+    WEPILOGUE
+
+set_status:
+    WPROLOGUE
+    mov rdx, rcx
+    mov rcx, [status_hwnd]
+    test rcx, rcx
+    jz .done
+    call SetWindowTextW
+.done:
     WEPILOGUE
 
 load_startup_file:
@@ -729,6 +916,8 @@ browse_program:
     mov rcx, [path_hwnd]
     lea rdx, [rel selected_file]
     call SetWindowTextW
+    lea rcx, [rel text_status_ready]
+    call set_status
 .done:
     WEPILOGUE
 
@@ -749,6 +938,8 @@ start_program:
     jne .locate_runtime
     lea rcx, [rel text_no_file]
     call append_text
+    lea rcx, [rel text_status_error]
+    call set_status
     jmp .done
 .locate_runtime:
     xor ecx, ecx
@@ -895,6 +1086,8 @@ start_program:
     jne .standard_terminal_mode
     call enter_app_mode
 .standard_terminal_mode:
+    lea rcx, [rel text_status_running]
+    call set_status
     mov rcx, [input_hwnd]
     call SetFocus
     lea rcx, [rel text_crlf]
@@ -903,6 +1096,8 @@ start_program:
 .start_failed:
     lea rcx, [rel text_start_error]
     call append_text
+    lea rcx, [rel text_status_error]
+    call set_status
     call close_process_handles
 .done:
     WEPILOGUE
@@ -1457,6 +1652,9 @@ enter_app_mode:
     mov rcx, [output_hwnd]
     mov edx, SW_HIDE
     call ShowWindow
+    mov rcx, [status_hwnd]
+    mov edx, SW_HIDE
+    call ShowWindow
     mov rcx, [path_label_hwnd]
     mov edx, SW_HIDE
     call ShowWindow
@@ -1507,6 +1705,7 @@ send_input:
     test eax, eax
     jz .done
     mov [char_count], rax
+    call record_input_history
     ; echo typed input into the output pane
     lea rdi, [rel echo_wide]
     lea rsi, [rel text_prefix]
@@ -1562,6 +1761,8 @@ send_input:
     mov qword [rsp+32], 0
     call WriteFile
     add rsp, 48
+    lea rcx, [rel text_status_input]
+    call set_status
 .clear_input:
     mov rcx, [input_hwnd]
     lea rdx, [rel text_empty]
@@ -1586,6 +1787,8 @@ stop_program:
     jz .done
     lea rcx, [rel text_stop_requested]
     call append_text
+    lea rcx, [rel text_status_stopping]
+    call set_status
 .done:
     WEPILOGUE
 
@@ -1737,6 +1940,8 @@ poll_program:
 .finished_message:
     lea rcx, [rel text_finished]
     call append_text
+    lea rcx, [rel text_status_finished]
+    call set_status
     call close_process_handles
 .done:
     WEPILOGUE

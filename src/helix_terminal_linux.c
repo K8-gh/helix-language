@@ -11,7 +11,7 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
-#define VERSION "0.11.0"
+#define VERSION "0.11.1_echo"
 #define MAX_APP_BUTTONS 6
 
 typedef struct App App;
@@ -52,6 +52,9 @@ struct App {
     gboolean finish_written;
     gboolean app_mode;
     gboolean app_has_input;
+    GPtrArray *input_history;
+    gint history_index;
+    gchar *history_draft;
 };
 
 static void append_text_tag(App *app, const gchar *text, const gchar *tag_name)
@@ -560,7 +563,7 @@ static void run_program(App *app)
     if (uses_linux_console(path)) {
         if (!isatty(STDIN_FILENO) || !isatty(STDOUT_FILENO)) {
             report_error(app, "The helix console linux mode requires launching the AppImage from a Linux terminal", NULL);
-            report_error(app, "Example", "./Helix-0.11.0-x86_64.AppImage program.hlx");
+            report_error(app, "Example", "./Helix-0.11.1_echo-x86_64.AppImage program.hlx");
             g_free(engine);
             g_free(path);
             return;
@@ -682,8 +685,20 @@ static void on_send_clicked(GtkButton *button, gpointer data)
     (void)button;
     App *app = data;
     const gchar *input = gtk_entry_get_text(GTK_ENTRY(app->input_entry));
-    send_runtime_input(app, input, !app->app_mode);
-    gtk_entry_set_text(GTK_ENTRY(app->input_entry), "");
+    if (send_runtime_input(app, input, !app->app_mode)) {
+        if (*input && app->input_history) {
+            if (app->input_history->len == 0 ||
+                strcmp(g_ptr_array_index(app->input_history, app->input_history->len - 1), input) != 0) {
+                if (app->input_history->len >= 100)
+                    g_ptr_array_remove_index(app->input_history, 0);
+                g_ptr_array_add(app->input_history, g_strdup(input));
+            }
+            app->history_index = -1;
+            g_clear_pointer(&app->history_draft, g_free);
+        }
+        gtk_entry_set_text(GTK_ENTRY(app->input_entry), "");
+        set_status(app, "Input sent");
+    }
     gtk_widget_grab_focus(app->input_entry);
 }
 
@@ -700,6 +715,67 @@ static void on_input_activate(GtkEntry *entry, gpointer data)
 {
     (void)entry;
     on_send_clicked(NULL, data);
+}
+
+static void on_browse_clicked(GtkButton *button, gpointer data);
+
+static gboolean on_input_key_press(GtkWidget *widget, GdkEventKey *event, gpointer data)
+{
+    App *app = data;
+    if (!app->input_history || app->input_history->len == 0)
+        return FALSE;
+    const gchar *replacement = NULL;
+    if (event->keyval == GDK_KEY_Up) {
+        if (app->history_index < 0) {
+            g_free(app->history_draft);
+            app->history_draft = g_strdup(gtk_entry_get_text(GTK_ENTRY(widget)));
+            app->history_index = (gint)app->input_history->len - 1;
+        } else if (app->history_index > 0) {
+            --app->history_index;
+        }
+        replacement = g_ptr_array_index(app->input_history, (guint)app->history_index);
+    } else if (event->keyval == GDK_KEY_Down && app->history_index >= 0) {
+        if ((guint)(app->history_index + 1) < app->input_history->len) {
+            ++app->history_index;
+            replacement = g_ptr_array_index(app->input_history, (guint)app->history_index);
+        } else {
+            app->history_index = -1;
+            replacement = app->history_draft ? app->history_draft : "";
+        }
+    } else {
+        return FALSE;
+    }
+    gtk_entry_set_text(GTK_ENTRY(widget), replacement ? replacement : "");
+    gtk_editable_set_position(GTK_EDITABLE(widget), -1);
+    return TRUE;
+}
+
+static gboolean on_window_key_press(GtkWidget *widget, GdkEventKey *event, gpointer data)
+{
+    (void)widget;
+    App *app = data;
+    if (app->app_mode || !(event->state & GDK_CONTROL_MASK))
+        return FALSE;
+    switch (gdk_keyval_to_lower(event->keyval)) {
+    case GDK_KEY_o:
+        on_browse_clicked(NULL, app);
+        return TRUE;
+    case GDK_KEY_Return:
+    case GDK_KEY_KP_Enter:
+        if (app->pid > 0)
+            on_send_clicked(NULL, app);
+        else
+            run_program(app);
+        return TRUE;
+    case GDK_KEY_l:
+        on_clear_clicked(NULL, app);
+        return TRUE;
+    case GDK_KEY_c:
+        on_stop_clicked(NULL, app);
+        return TRUE;
+    default:
+        return FALSE;
+    }
 }
 
 static void on_browse_clicked(GtkButton *button, gpointer data)
@@ -818,16 +894,18 @@ int main(int argc, char **argv)
 {
     signal(SIGPIPE, SIG_IGN);
     if (!gtk_init_check(&argc, &argv)) {
-        g_printerr("Helix Terminal: no graphical session is available (X11/Wayland).\n");
+        g_printerr("Helix Console: no graphical session is available (X11/Wayland).\n");
         return 2;
     }
 
     App app = {0};
     app.input_fd = -1;
+    app.input_history = g_ptr_array_new_with_free_func(g_free);
+    app.history_index = -1;
     add_css();
 
     app.window = gtk_window_new(GTK_WINDOW_TOPLEVEL);
-    gtk_window_set_title(GTK_WINDOW(app.window), "Helix 0.11.0 — Terminal");
+    gtk_window_set_title(GTK_WINDOW(app.window), "Helix 0.11.1_echo — Console");
     gtk_window_set_default_size(GTK_WINDOW(app.window), 1200, 740);
     gtk_window_set_position(GTK_WINDOW(app.window), GTK_WIN_POS_CENTER);
 
@@ -893,7 +971,7 @@ int main(int argc, char **argv)
 
     app.input_row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
     gtk_box_pack_start(GTK_BOX(root), app.input_row, FALSE, FALSE, 0);
-    app.input_label = make_label("INPUT · ENTER", 130);
+    app.input_label = make_label("INPUT · ENTER · ↑/↓ HISTORY", 190);
     gtk_box_pack_start(GTK_BOX(app.input_row), app.input_label, FALSE, FALSE, 0);
     app.input_entry = gtk_entry_new();
     gtk_entry_set_placeholder_text(GTK_ENTRY(app.input_entry), "A sense statement will request input — press Enter");
@@ -911,9 +989,11 @@ int main(int argc, char **argv)
     g_signal_connect(app.clear_button, "clicked", G_CALLBACK(on_clear_clicked), &app);
     g_signal_connect(app.send_button, "clicked", G_CALLBACK(on_send_clicked), &app);
     g_signal_connect(app.input_entry, "activate", G_CALLBACK(on_input_activate), &app);
+    g_signal_connect(app.input_entry, "key-press-event", G_CALLBACK(on_input_key_press), &app);
+    g_signal_connect(app.window, "key-press-event", G_CALLBACK(on_window_key_press), &app);
     g_signal_connect(app.window, "destroy", G_CALLBACK(on_window_destroy), &app);
 
-    append_text(&app, "Helix Runtime · x86-64\nChoose an `.hlx` file or drag one into this window, then click Run.\nProgram input is sent when you press Enter.\n\n");
+    append_text(&app, "Helix Console · x86-64\nChoose an `.hlx` file or drag one into this window, then click Run.\nEnter sends program input; ↑/↓ recalls recent input. Ctrl+O opens a file, Ctrl+Enter runs, Ctrl+L clears output, Ctrl+C stops.\n\n");
     gtk_widget_show_all(app.window);
     gtk_widget_hide(app.app_controls);
     gtk_widget_hide(app.app_surface);
@@ -929,5 +1009,7 @@ int main(int argc, char **argv)
 
     if (app.input_fd >= 0)
         close(app.input_fd);
+    g_ptr_array_unref(app.input_history);
+    g_free(app.history_draft);
     return 0;
 }

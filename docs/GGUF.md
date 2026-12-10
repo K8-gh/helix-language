@@ -1,6 +1,6 @@
 # GGUF Models in Helix
 
-Helix 0.11.0 can run local GGUF models with the `llm` statement. Helix itself remains an x86-64 NASM runtime. Model loading and token generation are handled by the llama.cpp command-line runtime; this GGUF integration does not call Python, bundle llama.cpp, download models, or include model weights. Python is available separately through the optional `bridge python` process launcher.
+Helix 0.11.1_echo can run local GGUF models with the `llm` statement. Helix itself remains an x86-64 NASM runtime. Model loading and token generation are handled by the llama.cpp command-line runtime; this GGUF integration does not call Python, bundle llama.cpp, download models, or include model weights. Python is available separately through the optional `bridge python` process launcher.
 
 Install llama.cpp separately and make either `llama-cli` or `llama` available on `PATH`. Helix tries the legacy `llama-cli` command first, then the unified `llama cli` command. The model file must already exist locally and be readable. The runtime passes arguments directly to the process, not through a shell.
 

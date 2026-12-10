@@ -1,6 +1,29 @@
 HELIX — CHANGELOG
 =================
 
+0.11.1_echo — Helix console and `.hlx` associations
+----------------------------------------------------
+
+Added / Improved
+~~~~~~~~~~~~~~~~
+
+- Linux AppImage installation registers `text/x-helix` for `*.hlx`, creates a launcher that passes a selected source file as one argument, and restores the previous handler on uninstall when Helix is still the active default. MIME package data uses the namespaced `k8-gh-helix.xml` filename.
+- Linux install/reinstall preserves the most recent non-Helix handler, and uninstall removes only Helix's own default entry, including a fallback when `xdg-mime` is unavailable. Unrelated MIME package files and handlers are left intact.
+- The Windows installer registers a unique Helix ProgID and Open With option, refreshes the saved prior `.hlx` handler if the user changed it before reinstall, and restores it only if Helix is still the current association at uninstall.
+- Added native `for NAME := initial; condition; NAME := update`, plus nearest-loop `break` and `continue`. `continue` on a `for` loop returns through its update clause; all constructs use the existing NASM runtime and block stack.
+- Fixed ordinary cell reassignment to accept both documented operators, `=` and `:=`; for-loop update expressions are deferred until the update actually runs.
+- The integrated consoles show explicit input echoes and run/stop/finish/error status. The Linux console keeps up to 100 recent inputs (consecutive duplicates suppressed); the Windows console keeps 16. Both support Up/Down history, Enter to send input, Ctrl+O to browse, Ctrl+Enter to run/send, Ctrl+L to clear output, and Ctrl+C to stop.
+- Updated runtime, UI, installer, and packaging metadata to patch version `0.11.1_echo`.
+
+Verification
+~~~~~~~~~~~~
+
+- `make test CC=x86_64-linux-gnu-gcc` — runtime, `for`/`break`/`continue` flow and error cases, reassignment, bridges, GGUF/llama.cpp test doubles, and Linux MIME lifecycle/reinstall/collision/fallback checks: passed.
+- `make gui-test CC=gcc` — Xvfb checks for app windows, Enter input, Up-arrow history, buttons, and native dialogs: passed.
+- `make windows WIN_CC=x86_64-w64-mingw32-gcc` and `make installer` — Win64 NASM runner and NSIS installer cross-builds: passed. Native Windows execution was not available here.
+- The x86-64 AppImage was rebuilt using the GTK x86-64 libraries and the 0.11.0 AppImage template. Extraction, bundled binary architectures, and `--help` dispatch passed under QEMU; the packaged GUI automation did not complete under ARM64/QEMU, so native x86-64 and target-distro GUI runs remain pending.
+
+
 0.11.0 — Python bridge, inline tests, and numeric safety
 --------------------------------------------------------
 

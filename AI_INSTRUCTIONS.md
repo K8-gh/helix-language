@@ -1,4 +1,4 @@
-# Helix 0.11.0 — Syntax Rules for AI Code Generation
+# Helix 0.11.1_echo — Syntax Rules for AI Code Generation
 
 This file is the normative code-generation reference for the current Helix release. Generate real Helix `.hlx` source only. Do not replace Helix with Python, C, C++, C#, Java, pseudocode, or another language. The interpreter is an x86-64 NASM program. `bridge python` launches a separate installed Python interpreter for a `.py` file; it does not translate or execute `.hlx` as Python.
 
@@ -40,7 +40,7 @@ Arithmetic operators are `+`, `-`, `*`, `/`, `%`. Comparisons are `==`, `!=`, `<
 
 ## Conditions, blocks and assertions
 
-Use `if`, optional `else`, and `end`; use `while` and `end` for loops. Nest blocks normally. Truthy conditions accept `true`, `false`, or numeric expressions: zero is false and nonzero is true.
+Use `if`, optional `else`, and `end`; use `while` or `for` with `end` for loops. `break` exits the nearest loop, and `continue` advances the nearest loop (`for` still runs its update clause). Nest blocks normally. Truthy conditions accept `true`, `false`, or numeric expressions: zero is false and nonzero is true.
 
 ```helix
 cell value := 5
@@ -55,10 +55,16 @@ while n < 3
     n := n + 1
 end
 
+cell sum := 0
+for i := 1; i <= 3; i := i + 1
+    sum := sum + i
+end
+
 assert n == 3
+assert sum == 6
 ```
 
-A failed `assert` prints an error and exits with status 1. Every opened `if` and `while` must be closed with `end`. Do not generate `for`, `break`, `continue`, exceptions, user-defined functions, or class syntax.
+A `for` header is `for INITIALIZER; CONDITION; UPDATE_ASSIGNMENT`, for example `for i := 1; i <= 3; i := i + 1`. The initializer runs once; on each repeat, Helix applies the update assignment and then evaluates the condition. A false condition skips the body. A failed `assert` prints an error and exits with status 1. Every opened `if`, `while`, and `for` must be closed with `end`. Do not generate exceptions, user-defined functions, or class syntax.
 
 `test name` and `endtest` delimit a top-level test block. Normal execution skips its contents. `helix --test program.hlx` runs the program with test blocks enabled. Each successful block restores the variable table it saw at entry. Assertions remain fatal on failure. Test blocks cannot be nested and cannot use `spawn`, `append`, `read`, `remove`, `sense`, dialogs, `llm`, app declarations, or external bridges. They are not a sandbox and do not roll back ordinary program side effects.
 

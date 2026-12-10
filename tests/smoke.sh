@@ -3,10 +3,10 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 RUNTIME="$(realpath "$1")"
 TMP="$(mktemp --suffix=.hlx)"
-TEST_DIR="$(mktemp -d '/tmp/helix-0.11.0-tests.XXXXXX')"
+TEST_DIR="$(mktemp -d '/tmp/helix-0.11.1_echo-tests.XXXXXX')"
 trap 'rm -f "$TMP" "$TMP.out"; rm -rf "$TEST_DIR"' EXIT
 
-[[ "$("$RUNTIME" --version)" == "Helix 0.11.0 (x86-64 NASM runtime)" ]]
+[[ "$("$RUNTIME" --version)" == "Helix 0.11.1_echo (x86-64 NASM runtime)" ]]
 "$RUNTIME" --help | grep -q 'llm'
 
 cat >"$TMP" <<'EOF'
@@ -33,6 +33,75 @@ grep -Fxq '169' <<<"$input_output"
 
 cat >"$TMP" <<'EOF'
 helix console
+cell total := 0
+cell assigned := 1
+assigned = assigned + 1
+assert assigned == 2
+for i := 1; i <= 5; i := i + 1
+    total := total + i
+end
+assert total == 15
+cell zero_runs := 0
+for z := 5; z < 5; z := z + 1
+    zero_runs := zero_runs + 1
+end
+assert zero_runs == 0
+for never := 1; never < 1; never := 1 / 0
+    pulse "ERROR: zero-iteration update ran"
+end
+cell continue_total := 0
+for c := 0; c < 5; c := c + 1
+    if c == 2
+        continue
+    else
+        continue_total := continue_total + c
+    end
+end
+assert continue_total == 8
+cell break_else := 0
+for b := 0; b < 5; b := b + 1
+    if b == 2
+        break
+        pulse "ERROR: code after break ran"
+    else
+        break_else := break_else + 1
+    end
+end
+assert b == 2
+assert break_else == 2
+cell outer_runs := 0
+cell inner_runs := 0
+for outer := 0; outer < 3; outer := outer + 1
+    for inner := 0; inner < 4; inner := inner + 1
+        inner_runs := inner_runs + 1
+        break
+    end
+    outer_runs := outer_runs + 1
+end
+assert outer_runs == 3
+assert inner_runs == 3
+cell inactive_break_runs := 0
+while inactive_break_runs < 3
+    if false
+        break
+    end
+    inactive_break_runs := inactive_break_runs + 1
+end
+assert inactive_break_runs == 3
+cell while_i := 0
+cell while_total := 0
+while while_i < 5
+    while_i := while_i + 1
+    if while_i == 2
+        continue
+    end
+    if while_i == 4
+        break
+    end
+    while_total := while_total + while_i
+end
+assert while_i == 4
+assert while_total == 4
 cell running := 1
 if true
     pulse "true-ok"
@@ -208,7 +277,14 @@ for bad_source in \
   $'helix console\nend\n' \
   $'helix console\npulse 2 typo\n' \
   $'helix console\ncell n := 2 typo\n' \
-  $'helix console\npulse 9223372036854775808\n'; do
+  $'helix console\npulse 9223372036854775808\n' \
+  $'helix console\nbreak\n' \
+  $'helix console\ncontinue\n' \
+  $'helix console\nfor i := 0 i < 3; i := i + 1\nend\n' \
+  $'helix console\nfor i := 0; i < 3; i = i + 1\nend\n' \
+  $'helix console\nfor i := 0; i < 3; i := i + 1\n' \
+  $'helix console\nfor i := 0; i < 3; i := i + 1;\nend\n' \
+  $'helix console\nwhile true\nbreak extra\nend\n'; do
   printf '%s' "$bad_source" >"$TMP"
   if "$RUNTIME" "$TMP" >"$TMP.out" 2>&1; then
     echo 'ERROR: invalid source unexpectedly succeeded' >&2
@@ -226,4 +302,4 @@ if "$RUNTIME" "$TMP" >"$TMP.out" 2>&1; then
 fi
 grep -q 'not available on this OS' "$TMP.out"
 
-printf 'Helix 0.11.0 language, overflow, parser, test-block, file, module, dialog and assertion tests: OK\n'
+printf 'Helix 0.11.1_echo language, overflow, parser, test-block, file, module, dialog and assertion tests: OK\n'

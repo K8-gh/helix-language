@@ -1,10 +1,12 @@
-# Helix 0.11.0
+# Helix 0.11.1_echo
 
 <p align="center"><img src="assets/helix-logo.png" alt="Helix logo" width="260"></p>
 
 Helix is an experimental programming language for `.hlx` files. Its interpreter/runtime is written in x86-64 NASM assembly. It does not translate Helix programs into Python, C, or C++. Python is an optional external bridge, not a Helix backend. The Windows front end uses native Win32 APIs. The Linux front end uses a GTK3 host for the same language runtime.
 
-This release adds a Python bridge, isolated inline test blocks, signed-integer boundary checks, stricter syntax validation, and an English documentation pass. It also retains local GGUF inference through llama.cpp, inter-file scripts, native dialogs, declarative app windows, other system-tool bridges, hardware queries, and file operations. Helix is still an early-stage project, not a replacement for a mature language toolchain.
+Patch 0.11.1_echo improves the integrated Helix console and `.hlx` file opening on Windows and Linux. It builds on the Python bridge, isolated inline tests, signed-integer checks, strict syntax validation, local GGUF inference through llama.cpp, inter-file scripts, native dialogs, declarative app windows, system-tool bridges, hardware queries, and file operations. Helix is still an early-stage project, not a replacement for a mature language toolchain.
+
+The 0.11.1_echo source changes are being prepared here; the latest published downloadable artifacts remain version 0.11.0 until this patch is released.
 
 ## Quick start
 
@@ -30,11 +32,11 @@ helix console linux       # the Linux system terminal
 helix app                 # a separate native application window
 ```
 
-The Windows and Linux runners provide the same core language behavior and app features. They use platform-native controls, so small visual differences between Win32 and GTK are expected. The Linux runner is a native GTK application; `helix app` opens a clean app surface rather than a terminal output pane.
+The Windows and Linux runners provide the same core language behavior and app features. They use platform-native controls, so small visual differences between Win32 and GTK are expected. The Linux runner is a native GTK application; `helix app` opens a clean app surface rather than a terminal output pane. In the integrated console, Enter sends program input, Up/Down recalls recent input, Ctrl+O opens a file, Ctrl+Enter runs, Ctrl+L clears output, and Ctrl+C stops the running program. This is a Helix program console, not an OS shell or PTY terminal.
 
 ## Language features
 
-Helix currently supports signed 64-bit integer `cell`s, arithmetic and comparisons, `pulse` output, numeric `sense` input, `if/else/end`, `while/end`, truthy/falsy conditions, `assert`, top-level test blocks, file operations, time/random/math utilities, and CPU/memory/GPU adapter queries. Resource limits are opt-in; without a limit, the operating system remains in control. GPU enumeration does not provide GPU compute or VRAM control.
+Helix currently supports signed 64-bit integer `cell`s, arithmetic and comparisons, `pulse` output, numeric `sense` input, `if/else/end`, `while/end`, `for/end`, nearest-loop `break`/`continue`, truthy/falsy conditions, `assert`, top-level test blocks, file operations, time/random/math utilities, and CPU/memory/GPU adapter queries. Resource limits are opt-in; without a limit, the operating system remains in control. GPU enumeration does not provide GPU compute or VRAM control.
 
 ```helix
 helix console
@@ -45,6 +47,11 @@ while i <= 5
     i := i + 1
 end
 assert total == 15
+cell sum := 0
+for n := 1; n <= 5; n := n + 1
+    sum := sum + n
+end
+assert sum == 15
 pulse "Sum:"
 pulse total
 ```
@@ -180,4 +187,4 @@ Build dependencies and commands are documented in [docs/BUILDING.md](docs/BUILDI
 
 ## Current limitations
 
-Helix does not yet have user-defined functions, arrays/collections, string-valued cells, floating-point arithmetic, `for`/`break`/`continue`, or a general module/import system. Python code remains a separate process; there is no embedded Python API or automatic language conversion. `bridge helix` runs a child script rather than importing its state. The `llm` command streams text from a separate llama.cpp process instead of returning generated text into a Helix cell. The runtime is x86-64; ARM builds are not provided. Linux and Windows release builds are cross-compiled, but GTK interactions have only been automated in a Linux Xvfb environment, and real Windows UI/installer checks remain necessary.
+Helix does not yet have user-defined functions, arrays/collections, string-valued cells, floating-point arithmetic, or a general module/import system. Python code remains a separate process; there is no embedded Python API or automatic language conversion. `bridge helix` runs a child script rather than importing its state. The `llm` command streams text from a separate llama.cpp process instead of returning generated text into a Helix cell. The runtime is x86-64; ARM builds are not provided. Linux and Windows release builds are cross-compiled, but GTK interactions have only been automated in a Linux Xvfb environment, and real Windows UI/installer checks remain necessary.

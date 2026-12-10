@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-VERSION="0.11.0"
-BASE_IMAGE="${HELIX_APPIMAGE_BASE:-$ROOT/dist/Helix-0.9.2-x86_64.AppImage}"
+VERSION="0.11.1_echo"
+BASE_IMAGE="${HELIX_APPIMAGE_BASE:-$ROOT/dist/Helix-0.11.0-x86_64.AppImage}"
 OUTPUT="$ROOT/dist/Helix-$VERSION-x86_64.AppImage"
 CACHE="${XDG_CACHE_HOME:-$HOME/.cache}/helix-build-tools"
 APPIMAGETOOL="${APPIMAGETOOL:-$CACHE/appimagetool-x86_64.AppImage}"
@@ -57,6 +57,11 @@ install -m 0755 "$ROOT/dist/helix-linux-x86_64" "$APPDIR/usr/bin/helix-linux-x86
 install -m 0755 "$ROOT/dist/helix-terminal-linux" "$APPDIR/usr/bin/helix-terminal-linux"
 install -m 0755 "$ROOT/packaging/AppRun.wrapped" "$APPDIR/AppRun.wrapped"
 install -m 0644 "$ROOT/packaging/helix.desktop" "$APPDIR/usr/share/applications/helix.desktop"
+mkdir -p "$APPDIR/usr/share/mime/packages"
+install -m 0644 "$ROOT/packaging/helix.xml" "$APPDIR/usr/share/mime/packages/helix.xml"
+mkdir -p "$APPDIR/usr/share/icons/hicolor/512x512/mimetypes"
+install -m 0644 "$ROOT/assets/helix-source-file.png" \
+  "$APPDIR/usr/share/icons/hicolor/512x512/mimetypes/k8-gh-helix-source.png"
 ln -sfn usr/share/applications/helix.desktop "$APPDIR/helix.desktop"
 mkdir -p "$APPDIR/usr/share/icons/hicolor/512x512/apps"
 find "$APPDIR/usr/share/icons/hicolor" -name 'helix.*' -delete
