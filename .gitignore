@@ -1,4 +1,5 @@
-# Internal build outputs; publish the versioned AppImage, installer, and source archive instead.
+# Keep build outputs local; publish versioned release assets only on GitHub Releases.
+dist/
 dist/helix-core.exe
 dist/helix-core.obj
 dist/helix-linux-x86_64

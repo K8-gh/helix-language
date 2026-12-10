@@ -21,7 +21,12 @@ cat >"$TMP/mock-bin/node" <<'EOF'
 printf 'node\t%s\n' "$1" >> "$BRIDGE_LOG"
 printf 'js bridge ok\n'
 EOF
-chmod +x "$TMP/mock-bin/xdg-open" "$TMP/mock-bin/node"
+cat >"$TMP/mock-bin/python3" <<'EOF'
+#!/bin/sh
+printf 'python3\t%s\n' "$1" >> "$BRIDGE_LOG"
+printf 'python bridge ok\n'
+EOF
+chmod +x "$TMP/mock-bin/xdg-open" "$TMP/mock-bin/node" "$TMP/mock-bin/python3"
 
 cat >"$TMP/program.c" <<'EOF'
 #include <stdio.h>
@@ -31,21 +36,25 @@ cat >"$TMP/program.cpp" <<'EOF'
 #include <iostream>
 int main() { std::cout << "cpp bridge ok" << std::endl; }
 EOF
+printf 'print("real python source is not executed by this mock test")\n' >"$TMP/program.py"
 
 {
   printf 'helix console\n'
   printf 'bridge html "%s"\n' "$TMP/index.html"
   printf 'bridge css "%s"\n' "$TMP/style.css"
   printf 'bridge js "%s"\n' "$TMP/app.js"
+  printf 'bridge python "%s"\n' "$TMP/program.py"
   if command -v cc >/dev/null 2>&1; then printf 'bridge c "%s"\n' "$TMP/program.c"; fi
   if command -v c++ >/dev/null 2>&1; then printf 'bridge cpp "%s"\n' "$TMP/program.cpp"; fi
 } >"$TMP/bridge-test.hlx"
 
 BRIDGE_LOG="$TMP/bridge.log" PATH="$TMP/mock-bin:$PATH" "$RUNTIME" "$TMP/bridge-test.hlx" >"$TMP/output.txt"
 grep -qx 'js bridge ok' "$TMP/output.txt"
+grep -qx 'python bridge ok' "$TMP/output.txt"
 grep -qx "open$(printf '\t')$TMP/index.html" "$TMP/bridge.log"
 grep -qx "open$(printf '\t')$TMP/style.css" "$TMP/bridge.log"
 grep -qx "node$(printf '\t')$TMP/app.js" "$TMP/bridge.log"
+grep -qx "python3$(printf '\t')$TMP/program.py" "$TMP/bridge.log"
 if command -v cc >/dev/null 2>&1; then grep -qx 'c bridge ok' "$TMP/output.txt"; fi
 if command -v c++ >/dev/null 2>&1; then grep -qx 'cpp bridge ok' "$TMP/output.txt"; fi
 
@@ -55,4 +64,9 @@ PATH="$TMP/empty-path" "$RUNTIME" "$TMP/missing-tool.hlx" >"$TMP/missing-tool.ou
 grep -q 'bridge tool is missing' "$TMP/missing-tool.out"
 grep -qx 'runtime continued' "$TMP/missing-tool.out"
 
-echo 'Helix external bridges (HTML/CSS/JavaScript/C/C++): OK'
+printf 'helix console\nbridge python "%s"\npulse "runtime continued"\n' "$TMP/program.py" >"$TMP/missing-python.hlx"
+PATH="$TMP/empty-path" "$RUNTIME" "$TMP/missing-python.hlx" >"$TMP/missing-python.out"
+grep -q 'bridge tool is missing' "$TMP/missing-python.out"
+grep -qx 'runtime continued' "$TMP/missing-python.out"
+
+echo 'Helix external bridges (HTML/CSS/JavaScript/Python/C/C++): OK'

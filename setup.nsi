@@ -2,8 +2,8 @@ Unicode true
 !include "MUI2.nsh"
 !include "x64.nsh"
 
-Name "Helix 0.10.0"
-OutFile "dist/Helix-Setup-0.10.0-x64.exe"
+Name "Helix 0.11.0"
+OutFile "dist/Helix-Setup-0.11.0-x64.exe"
 InstallDir "$PROGRAMFILES64\Helix"
 InstallDirRegKey HKLM "Software\Helix" "InstallDir"
 RequestExecutionLevel admin
@@ -35,6 +35,7 @@ Section "Helix runtime" SEC_MAIN
   File "docs\BUILDING.md"
   SetOutPath "$INSTDIR\examples"
   File /r "examples\*.hlx"
+  File "examples\*.py"
 
   WriteRegStr HKLM "Software\Helix" "InstallDir" "$INSTDIR"
   WriteRegStr HKCR ".hlx" "" "HelixSourceFile"
@@ -47,7 +48,7 @@ Section "Helix runtime" SEC_MAIN
   CreateShortcut "$SMPROGRAMS\Helix\Uninstall Helix.lnk" "$INSTDIR\Uninstall.exe"
 
   WriteUninstaller "$INSTDIR\Uninstall.exe"
-  WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Helix" "DisplayName" "Helix 0.10.0"
+  WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Helix" "DisplayName" "Helix 0.11.0"
   WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Helix" "UninstallString" '"$INSTDIR\Uninstall.exe"'
   WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Helix" "InstallLocation" "$INSTDIR"
   WriteRegDWORD HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Helix" "NoModify" 1

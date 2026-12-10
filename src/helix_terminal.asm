@@ -1,4 +1,4 @@
-; Helix 0.10.0 — integrated Win32 runner front-end, written in NASM.
+; Helix 0.11.0 — integrated Win32 runner front-end, written in NASM.
 ; The language engine ships as an internal sibling helper executable.
 
 default rel

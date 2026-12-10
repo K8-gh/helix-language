@@ -6,7 +6,7 @@ DATA_HOME="${XDG_DATA_HOME:-$HOME/.local/share}"
 APPLICATIONS="$DATA_HOME/applications"
 ICONS="$DATA_HOME/icons/hicolor/scalable/apps"
 INSTALL_DIR="$HOME/Applications"
-INSTALL_IMAGE="$INSTALL_DIR/Helix-0.10.0-x86_64.AppImage"
+INSTALL_IMAGE="$INSTALL_DIR/Helix-0.11.0-x86_64.AppImage"
 DESKTOP_FILE="$APPLICATIONS/helix.desktop"
 ICON_FILE="$ICONS/helix.svg"
 export APPDIR
@@ -37,7 +37,7 @@ case "${1:-}" in
         cat >"$DESKTOP_FILE" <<EOF
 [Desktop Entry]
 Type=Application
-Name=Helix 0.10.0
+Name=Helix 0.11.0
 Comment=An x86-64 programming language and runtime
 Exec="$INSTALL_IMAGE" %F
 Icon=helix
@@ -62,7 +62,7 @@ EOF
         exit 0
         ;;
     --help|-h)
-        printf 'Helix 0.10.0\nRun: %s [program.hlx]\nInstall for the current user: %s --install\nUninstall: %s --uninstall\n' \
+        printf 'Helix 0.11.0\nRun: %s [program.hlx]\nInstall for the current user: %s --install\nUninstall: %s --uninstall\n' \
             "$0" "$0" "$0"
         exit 0
         ;;

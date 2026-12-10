@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-VERSION="0.10.0"
+VERSION="0.11.0"
 BASE_IMAGE="${HELIX_APPIMAGE_BASE:-$ROOT/dist/Helix-0.9.2-x86_64.AppImage}"
 OUTPUT="$ROOT/dist/Helix-$VERSION-x86_64.AppImage"
 CACHE="${XDG_CACHE_HOME:-$HOME/.cache}/helix-build-tools"
@@ -65,9 +65,14 @@ ln -sfn usr/share/icons/hicolor/512x512/apps/helix.png "$APPDIR/helix.png"
 rm -f "$APPDIR/.DirIcon" "$APPDIR/helix.svg"
 mkdir -p "$APPDIR/usr/share/doc/helix"
 install -m 0644 "$ROOT/README.md" "$ROOT/GUIDE.md" "$ROOT/AI_INSTRUCTIONS.md" "$ROOT/CHANGELOG.md" "$ROOT/LICENSE" "$APPDIR/usr/share/doc/helix/"
+rm -f "$APPDIR/usr/share/doc/helix/BUILDING_RU.txt" \
+  "$APPDIR/usr/share/doc/helix/CHANGELOG_RU.txt" \
+  "$APPDIR/usr/share/doc/helix/GEMINI_RECOMMENDATIONS_RU.txt" \
+  "$APPDIR/usr/share/doc/helix/HELIX_0.9.2_GUIDE_RU.txt" \
+  "$APPDIR/usr/share/doc/helix/HELIX_AI_INSTRUCTIONS_RU.txt"
 mkdir -p "$APPDIR/usr/share/doc/helix/docs" "$APPDIR/usr/share/doc/helix/examples"
 install -m 0644 "$ROOT/docs/GGUF.md" "$ROOT/docs/BUILDING.md" "$APPDIR/usr/share/doc/helix/docs/"
-install -m 0644 "$ROOT"/examples/*.hlx "$APPDIR/usr/share/doc/helix/examples/"
+install -m 0644 "$ROOT"/examples/*.hlx "$ROOT"/examples/*.py "$APPDIR/usr/share/doc/helix/examples/"
 
 chmod -R a+rX "$APPDIR"
 

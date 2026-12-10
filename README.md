@@ -1,10 +1,10 @@
-# Helix 0.10.0
+# Helix 0.11.0
 
 <p align="center"><img src="assets/helix-logo.png" alt="Helix logo" width="260"></p>
 
-Helix is an experimental programming language for `.hlx` files. Its interpreter/runtime is written in x86-64 NASM assembly. It does not translate programs into Python, C, or C++, and it does not require Python. The Windows front end uses native Win32 APIs. The Linux front end uses a GTK3 host for the same language runtime.
+Helix is an experimental programming language for `.hlx` files. Its interpreter/runtime is written in x86-64 NASM assembly. It does not translate Helix programs into Python, C, or C++. Python is an optional external bridge, not a Helix backend. The Windows front end uses native Win32 APIs. The Linux front end uses a GTK3 host for the same language runtime.
 
-This release adds local GGUF inference through llama.cpp, assertion checks, an English UI/docs pass, and more regression coverage. It also retains inter-file scripts, native dialogs, declarative app windows, five system-tool bridges, hardware queries, and file operations. Helix is still an early-stage project, not a replacement for a mature language toolchain.
+This release adds a Python bridge, isolated inline test blocks, signed-integer boundary checks, stricter syntax validation, and an English documentation pass. It also retains local GGUF inference through llama.cpp, inter-file scripts, native dialogs, declarative app windows, other system-tool bridges, hardware queries, and file operations. Helix is still an early-stage project, not a replacement for a mature language toolchain.
 
 ## Quick start
 
@@ -34,7 +34,7 @@ The Windows and Linux runners provide the same core language behavior and app fe
 
 ## Language features
 
-Helix currently supports signed 64-bit integer `cell`s, arithmetic and comparisons, `pulse` output, numeric `sense` input, `if/else/end`, `while/end`, truthy/falsy conditions, `assert`, file operations, time/random/math utilities, and CPU/memory/GPU adapter queries. Resource limits are opt-in; without a limit, the operating system remains in control. GPU enumeration does not provide GPU compute or VRAM control.
+Helix currently supports signed 64-bit integer `cell`s, arithmetic and comparisons, `pulse` output, numeric `sense` input, `if/else/end`, `while/end`, truthy/falsy conditions, `assert`, top-level test blocks, file operations, time/random/math utilities, and CPU/memory/GPU adapter queries. Resource limits are opt-in; without a limit, the operating system remains in control. GPU enumeration does not provide GPU compute or VRAM control.
 
 ```helix
 helix console
@@ -50,6 +50,20 @@ pulse total
 ```
 
 Comments begin with `#` on their own line. Blocks close with `end`. File commands support numeric `{cell}` substitution. `spawn file` does not overwrite an existing file; `append file` appends text; `read file` reads text; and `remove file` removes a file. These operations use the current user's permissions and are not sandboxed.
+
+## Inline tests and contracts
+
+Place named test blocks beside the logic they check:
+
+```helix
+cell score := 93
+test score_bounds
+assert score >= 0
+assert score <= 100
+endtest
+```
+
+Normal execution skips test blocks. Run `helix --test program.hlx` to execute the program and its test blocks. Each block snapshots the Helix variable table and restores it after success, so test assignments do not leak into later logic. A failed `assert` exits with status 1. Test blocks must be top-level and cannot be nested. Test mode rejects the `spawn`, `append`, `read`, and `remove` commands, plus `sense`, GUI actions, `llm`, and external bridges inside test blocks. This is a small contract-and-test mechanism; it does not mutate code, optimize running instructions, roll back external effects, or sandbox the rest of the program.
 
 ## Modules and system dialogs
 
@@ -113,11 +127,14 @@ helix console
 bridge html "web/index.html"
 bridge css "web/style.css"
 bridge js "scripts/task.js"
+bridge python "scripts/bot.py"
 bridge c "native/hello.c"
 bridge cpp "native/hello.cpp"
 ```
 
-HTML and CSS open through the operating system's file association. JavaScript runs with Node.js. C and C++ use installed `cc`/`gcc` and `c++`/`g++` compilers, then run a temporary executable. These tools are not bundled or downloaded. The bridge is a process launcher, not a built-in implementation of those languages or a security sandbox. Run only trusted files.
+HTML and CSS open through the operating system's file association. JavaScript runs with Node.js. Python runs the script with installed `python3` on Linux or `python.exe` on Windows. C and C++ use installed `cc`/`gcc` and `c++`/`g++` compilers, then run a temporary executable. These tools are not bundled or downloaded. Helix passes each source path as a separate process argument without shell interpolation. A bridge is not an in-process language implementation or a security sandbox; run only trusted files.
+
+The repository includes a Telegram polling-bot example that uses Python's standard library. Set `HELIX_TELEGRAM_TOKEN` in the environment, then run `examples/telegram_echo_bot.hlx` from the repository root. The token is not stored in the `.hlx` source. Python and any optional third-party packages remain the user's system dependencies.
 
 ## Local GGUF models
 
@@ -137,6 +154,7 @@ The optional final argument is the maximum generated-token count. It defaults to
 - [`examples/counter_app.hlx`](examples/counter_app.hlx) — native buttons and event IDs.
 - [`examples/filesystem.hlx`](examples/filesystem.hlx) — files and cell substitutions.
 - [`examples/gguf_prompt.hlx`](examples/gguf_prompt.hlx) — llama.cpp / GGUF invocation.
+- [`examples/telegram_echo_bot.hlx`](examples/telegram_echo_bot.hlx) and its [Python script](examples/telegram_echo_bot.py) — a system-Python Telegram bot example.
 - [Beginner's Guide](GUIDE.md).
 - [Helix Syntax for AI Code Generation](AI_INSTRUCTIONS.md) — the only AI-specific document in the repository.
 - [Changelog](CHANGELOG.md).
@@ -144,21 +162,22 @@ The optional final argument is the maximum generated-token count. It defaults to
 
 ## Downloads and builds
 
-Download Helix 0.10.0 from the [versioned release page](https://github.com/K8-gh/helix-language/releases/tag/v0.10.0). The Windows installer, Linux AppImage, and source archive are attached there. Older versions have separate pages in [all releases](https://github.com/K8-gh/helix-language/releases).
+Download Helix 0.11.0 from the [versioned release page](https://github.com/K8-gh/helic-code/releases/tag/v0.11.0). The Windows installer, Linux AppImage, source archive, and checksums are attached there. Older versions have separate pages in [all releases](https://github.com/K8-gh/helic-code/releases).
 
-- [Linux x86-64 AppImage](https://github.com/K8-gh/helix-language/releases/latest/download/Helix-0.10.0-x86_64.AppImage)
-- [Windows x64 installer](https://github.com/K8-gh/helix-language/releases/latest/download/Helix-Setup-0.10.0-x64.exe)
-- [Source archive](https://github.com/K8-gh/helix-language/releases/latest/download/Helix-0.10.0-Source.zip)
+- [Linux x86-64 AppImage](https://github.com/K8-gh/helic-code/releases/latest/download/Helix-0.11.0-x86_64.AppImage)
+- [Windows x64 installer](https://github.com/K8-gh/helic-code/releases/latest/download/Helix-Setup-0.11.0-x64.exe)
+- [Source archive](https://github.com/K8-gh/helic-code/releases/latest/download/Helix-0.11.0-Source.zip)
+- [SHA256 checksums](https://github.com/K8-gh/helic-code/releases/latest/download/SHA256SUMS)
 
 The Linux AppImage is portable. To add a launcher for the current user without `sudo`:
 
 ```bash
-chmod +x Helix-0.10.0-x86_64.AppImage
-./Helix-0.10.0-x86_64.AppImage --install
+chmod +x Helix-0.11.0-x86_64.AppImage
+./Helix-0.11.0-x86_64.AppImage --install
 ```
 
 Build dependencies and commands are documented in [docs/BUILDING.md](docs/BUILDING.md). Core regressions use `make test`; Xvfb GUI regressions use `make gui-test`.
 
 ## Current limitations
 
-Helix does not yet have user-defined functions, arrays/collections, string-valued cells, floating-point arithmetic, `for`/`break`/`continue`, or a general module/import system. `bridge helix` runs a child script rather than importing its state. The `llm` command streams text from a separate llama.cpp process instead of returning generated text into a Helix cell. The runtime is x86-64; ARM builds are not provided. Linux and Windows release builds are cross-compiled, but GTK interactions have only been automated in a Linux Xvfb environment, and real Windows UI/installer checks remain necessary.
+Helix does not yet have user-defined functions, arrays/collections, string-valued cells, floating-point arithmetic, `for`/`break`/`continue`, or a general module/import system. Python code remains a separate process; there is no embedded Python API or automatic language conversion. `bridge helix` runs a child script rather than importing its state. The `llm` command streams text from a separate llama.cpp process instead of returning generated text into a Helix cell. The runtime is x86-64; ARM builds are not provided. Linux and Windows release builds are cross-compiled, but GTK interactions have only been automated in a Linux Xvfb environment, and real Windows UI/installer checks remain necessary.

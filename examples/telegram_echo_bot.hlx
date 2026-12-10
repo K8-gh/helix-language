@@ -1,0 +1,3 @@
+helix console
+# Set HELIX_TELEGRAM_TOKEN in the environment before running this example.
+bridge python "examples/telegram_echo_bot.py"

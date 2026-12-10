@@ -1,4 +1,4 @@
-; Helix bootstrap 0.10.0 — x86-64 assembly interpreter.
+; Helix bootstrap 0.11.0 — x86-64 assembly interpreter.
 ; The language scanner/parser/runtime below are written in NASM, not C/C++/Python.
 ; C runtime calls are used only as OS/file/console adapters.
 
@@ -117,11 +117,12 @@ console_backend_windows: db 'windows', 0
 console_backend_linux: db 'linux', 0
 gpu_sysfs_prefix: db '/sys/class/drm/card', 0
 gpu_sysfs_suffix: db '/device', 0
-fmt_usage:      db 'Usage: helix <program.hlx>', 10, 'Try "helix --help" for more information.', 10, 0
-fmt_version:    db 'Helix 0.10.0 (x86-64 NASM runtime)', 10, 0
-fmt_help:       db 'Helix 0.10.0', 10, 'Usage: helix <program.hlx>', 10, '       helix --version', 10, '       helix --help', 10, 10, 'Language commands include cell, pulse, sense, if/else/end, while/end, file operations, bridge, dialog, and llm.', 10, 'GGUF inference uses an installed llama.cpp CLI; Helix does not bundle model files or llama.cpp.', 10, 0
+fmt_usage:      db 'Usage: helix [--test] <program.hlx>', 10, 'Try "helix --help" for more information.', 10, 0
+fmt_version:    db 'Helix 0.11.0 (x86-64 NASM runtime)', 10, 0
+fmt_help:       db 'Helix 0.11.0', 10, 'Usage: helix <program.hlx>', 10, '       helix --test <program.hlx>', 10, '       helix --version', 10, '       helix --help', 10, 10, 'Language commands include cell, pulse, sense, if/else/end, while/end, test/endtest, file operations, bridge, dialog, and llm.', 10, 'Python and other language bridges use installed system tools; Helix does not bundle them.', 10, 'GGUF inference uses an installed llama.cpp CLI; Helix does not bundle model files or llama.cpp.', 10, 0
 cli_version:   db '--version',0
 cli_help:      db '--help',0
+cli_test:      db '--test',0
 fmt_error:      db 'Helix: ', 0
 msg_file:       db 'cannot open source file', 10, 0
 msg_header:     db 'header: helix console [helix|windows|linux] or helix app', 10, 0
@@ -135,6 +136,9 @@ msg_function:   db 'unknown built-in function', 10, 0
 msg_arity:      db 'wrong number of function arguments', 10, 0
 msg_range:      db 'argument outside supported range', 10, 0
 msg_assert:     db 'Helix: assertion failed.', 10, 0
+fmt_test_running: db 'Running test: %s', 10, 0
+fmt_test_passed:  db 'Passed test: %s', 10, 0
+msg_no_tests:    db 'Helix: --test requested, but no test blocks were found.', 10, 0
 msg_bridge_missing: db 'Helix: bridge tool is missing or could not be launched; install it with your OS package manager.', 10, 0
 msg_bridge_failed: db 'Helix: external bridge command returned an error.', 10, 0
 msg_bridge_source: db 'Helix: bridge source file does not exist or is inaccessible.', 10, 0
@@ -209,14 +213,25 @@ bi_is_perfect_square: db 'is_perfect_square',0
 bi_floor_log2: db 'floor_log2',0
 kw_true: db 'true',0
 kw_false: db 'false',0
+kw_bridge: db 'bridge',0
+kw_dialog: db 'dialog',0
+kw_llm: db 'llm',0
+kw_spawn: db 'spawn',0
+kw_append: db 'append',0
+kw_read: db 'read',0
+kw_remove: db 'remove',0
+kw_sense: db 'sense',0
+kw_app: db 'app',0
 bridge_html: db 'html',0
 bridge_css: db 'css',0
 bridge_js: db 'js',0
 bridge_c: db 'c',0
 bridge_cpp: db 'cpp',0
 bridge_helix: db 'helix',0
+bridge_python: db 'python',0
 bridge_tool_xdg: db 'xdg-open',0
 bridge_tool_node: db 'node',0
+bridge_tool_python: db 'python3',0
 bridge_tool_cc: db 'cc',0
 bridge_tool_cxx: db 'c++',0
 bridge_option_output: db '-o',0
@@ -234,8 +249,10 @@ llm_default_tokens: db '128',0
 %ifdef WIN_BUILD
 cli_version_w: dw '-','-','v','e','r','s','i','o','n',0
 cli_help_w: dw '-','-','h','e','l','p',0
+cli_test_w: dw '-','-','t','e','s','t',0
 bridge_shell_open_w: dw 'o','p','e','n',0
 bridge_tool_node_w: dw 'n','o','d','e','.','e','x','e',0
+bridge_tool_python_w: dw 'p','y','t','h','o','n','.','e','x','e',0
 bridge_tool_cc_w: dw 'g','c','c','.','e','x','e',0
 bridge_tool_cxx_w: dw 'g','+','+','.','e','x','e',0
 bridge_temp_prefix_w: dw 'h','l','x',0
@@ -272,6 +289,15 @@ target_buffer:  resb 32
 var_names:      resb 2048         ; 64 slots * 32 bytes
 var_values:     resq 64
 var_count:      resq 1
+test_mode:      resq 1
+test_in_block:  resq 1
+test_saved_active: resb 1
+test_run_count: resq 1
+test_name_buffer: resb 32
+test_guard_cursor: resq 1
+test_saved_var_count: resq 1
+test_saved_var_names: resb 2048
+test_saved_var_values: resq 64
 pending_value:  resq 1
 string_pointer: resq 1
 stack_left:     resq 1
@@ -408,6 +434,29 @@ ENTRY:
     xor eax, eax
     jmp .return
 .have_arg:
+    cmp qword [argc_value], 2
+    je .single_argument
+    cmp qword [argc_value], 3
+    jne .usage_error
+    mov rax, [argv_value]
+    mov rsi, [rax + 8]
+%ifdef WIN_BUILD
+    lea rdi, [rel cli_test_w]
+    mov ecx, 7
+    cld
+    repe cmpsw
+%else
+    lea rdi, [rel cli_test]
+    mov ecx, 7
+    cld
+    repe cmpsb
+%endif
+    jne .usage_error
+    mov qword [test_mode], 1
+    mov rax, [argv_value]
+    mov rdi, [rax + 16]
+    jmp .open_source
+.single_argument:
     mov rax, [argv_value]
     mov rsi, [rax + 8]
 %ifdef WIN_BUILD
@@ -438,6 +487,7 @@ ENTRY:
     je .print_help
     mov rax, [argv_value]
     mov rdi, [rax + 8]
+.open_source:
 %ifdef WIN_BUILD
     lea rdx, [mode_rb_w]
     mov rcx, rdi
@@ -462,6 +512,15 @@ ENTRY:
     mov rcx, rdi
 %else
     mov rdi, rdi
+%endif
+    xor eax, eax
+    call printf
+    mov eax, 1
+    jmp .return
+.usage_error:
+    lea rdi, [rel fmt_usage]
+%ifdef WIN_BUILD
+    mov rcx, rdi
 %endif
     xor eax, eax
     call printf
@@ -639,6 +698,8 @@ ENTRY:
 .done:
     cmp qword [if_depth], 0
     jne error_syntax
+    cmp qword [test_in_block], 0
+    jne error_syntax
     mov rdi, [file_value]
 %ifdef WIN_BUILD
     mov rcx, rdi
@@ -646,6 +707,19 @@ ENTRY:
     mov rdi, rdi
 %endif
     call fclose
+    cmp qword [test_mode], 0
+    je .normal_finish
+    cmp qword [test_run_count], 0
+    jne .normal_finish
+    lea rdi, [rel msg_no_tests]
+%ifdef WIN_BUILD
+    mov rcx, rdi
+%endif
+    xor eax, eax
+    call printf
+    mov eax, 1
+    jmp .return
+.normal_finish:
     xor eax, eax
 .return:
     EPILOGUE
@@ -679,6 +753,19 @@ skip_spaces:
 .advance:
     inc rax
     jmp .loop
+
+ensure_line_end:
+    call skip_spaces
+    mov rsi, [cursor]
+    cmp byte [rsi], 0
+    je .valid
+    cmp byte [rsi], 10
+    je .valid
+    cmp byte [rsi], 13
+    je .valid
+    jmp error_syntax
+.valid:
+    ret
 
 ; Copies an ASCII identifier at cursor to id_buffer. Returns length in eax.
 parse_identifier:
@@ -788,16 +875,20 @@ set_variable:
 
 ; parse_atom -> integer in rax; handles signed decimal literals and variable names.
 parse_atom:
+    sub rsp, 8
+    mov qword [rsp], 1
     call skip_spaces
     mov rsi, [cursor]
+    cmp byte [rsi], '-'
+    jne .after_sign
+    mov qword [rsp], -1
+    inc rsi
+    mov [cursor], rsi
+    call skip_spaces
+    mov rsi, [cursor]
+.after_sign:
     cmp byte [rsi], '('
     je .parenthesized
-    xor r8d, r8d
-    mov r9d, 1
-    cmp byte [rsi], '-'
-    jne .check_digit
-    mov r9, -1
-    inc rsi
 .check_digit:
     cmp byte [rsi], '0'
     jb .maybe_identifier
@@ -810,14 +901,31 @@ parse_atom:
     jb .number_done
     cmp dl, '9'
     ja .number_done
-    imul rax, rax, 10
     sub rdx, '0'
-    add rax, rdx
+    mov r11, rdx
+    mov r10, 922337203685477580
+    cmp rax, r10
+    ja error_range
+    jb .accumulate_digit
+    mov r10, 7
+    cmp qword [rsp], -1
+    jne .check_digit_limit
+    mov r10, 8
+.check_digit_limit:
+    cmp r11, r10
+    ja error_range
+.accumulate_digit:
+    imul rax, rax, 10
+    add rax, r11
     inc rsi
     jmp .number_loop
 .number_done:
-    imul rax, r9
+    cmp qword [rsp], -1
+    jne .number_positive
+    neg rax
+.number_positive:
     mov [cursor], rsi
+    add rsp, 8
     ret
 .maybe_identifier:
     mov [cursor], rsi
@@ -845,7 +953,7 @@ parse_atom:
     je error_unknown
     lea r11, [rel var_values]
     mov rax, [r11 + rax*8]
-    ret
+    jmp .apply_sign
 .builtin_call:
     lea rsi, [rel id_buffer]
     lea rdi, [rel bi_file_exists]
@@ -854,16 +962,16 @@ parse_atom:
     repe cmpsb
     je .file_exists_call
     call eval_builtin
-    ret
+    jmp .apply_sign
 .file_exists_call:
     call eval_file_exists
-    ret
+    jmp .apply_sign
 .boolean_true:
     mov eax, 1
-    ret
+    jmp .apply_sign
 .boolean_false:
     xor eax, eax
-    ret
+    jmp .apply_sign
 .parenthesized:
     inc rsi
     mov [cursor], rsi
@@ -876,6 +984,14 @@ parse_atom:
     inc rsi
     mov [cursor], rsi
     mov rax, [stack_left]
+    jmp .apply_sign
+.apply_sign:
+    cmp qword [rsp], -1
+    jne .return_atom
+    neg rax
+    jo error_range
+.return_atom:
+    add rsp, 8
     ret
 
 ; Built-ins are evaluated in a stack-local frame, so nested calls are safe.
@@ -1442,10 +1558,31 @@ eval_builtin:
 .do_average:
     REQUIRE_ARITY 2
     mov rax, [rbp-72]
+    xor rax, [rbp-80]
+    test rax, rax
+    js .average_mixed_signs
+    mov r11, 2
+    mov rax, [rbp-72]
+    cqo
+    idiv r11
+    mov r8, rax
+    mov r9, rdx
+    mov rax, [rbp-80]
+    cqo
+    idiv r11
+    add r8, rax
+    add r9, rdx
+    mov rax, r9
+    cqo
+    idiv r11
+    add rax, r8
+    jmp .return
+.average_mixed_signs:
+    mov rax, [rbp-72]
     add rax, [rbp-80]
     cqo
-    mov r10, 2
-    idiv r10
+    mov r11, 2
+    idiv r11
     jmp .return
 .do_midpoint:
     REQUIRE_ARITY 2
@@ -3723,6 +3860,8 @@ execute_bridge:
     mov [spawn_arg_dest], rax
     mov qword [spawn_arg_capacity], 512
     call parse_spawn_arg
+    cmp eax, 6
+    je .maybe_python
     cmp eax, 5
     je .maybe_helix
     cmp eax, 4
@@ -3734,6 +3873,15 @@ execute_bridge:
     cmp eax, 1
     je .maybe_c
     jmp error_syntax
+.maybe_python:
+    lea rsi, [rel spawn_name_buffer]
+    lea rdi, [rel bridge_python]
+    mov ecx, 7
+    cld
+    repe cmpsb
+    jne error_syntax
+    mov qword [bridge_mode], 7
+    jmp .read_path
 .maybe_helix:
     lea rsi, [rel spawn_name_buffer]
     lea rdi, [rel bridge_helix]
@@ -3836,6 +3984,8 @@ execute_bridge:
     je .launch_open
     cmp qword [bridge_mode], 3
     je .launch_node
+    cmp qword [bridge_mode], 7
+    je .launch_python
     cmp qword [bridge_mode], 6
     je .launch_helix
     call prepare_bridge_temp
@@ -3854,6 +4004,14 @@ execute_bridge:
     jmp .check_bridge_status
 .launch_node:
     lea rax, [rel bridge_tool_node]
+    mov [bridge_argv], rax
+    lea rax, [rel spawn_parent_buffer]
+    mov [bridge_argv+8], rax
+    mov qword [bridge_argv+16], 0
+    call run_bridge_process
+    jmp .check_bridge_status
+.launch_python:
+    lea rax, [rel bridge_tool_python]
     mov [bridge_argv], rax
     lea rax, [rel spawn_parent_buffer]
     mov [bridge_argv+8], rax
@@ -3985,6 +4143,8 @@ execute_bridge_windows:
     je .open_association
     cmp qword [bridge_mode], 3
     je .run_node
+    cmp qword [bridge_mode], 7
+    je .run_python
     cmp qword [bridge_mode], 6
     je .run_helix
     cmp qword [bridge_mode], 4
@@ -4024,6 +4184,16 @@ execute_bridge_windows:
     jmp .bridge_failed
 .run_node:
     lea rax, [rel bridge_tool_node_w]
+    mov [bridge_tool_pointer], rax
+    mov qword [bridge_command_kind], 1
+    call execute_bridge_windows_process
+    cmp eax, 0
+    je .return
+    cmp eax, -1
+    je .bridge_missing
+    jmp .bridge_failed
+.run_python:
+    lea rax, [rel bridge_tool_python_w]
     mov [bridge_tool_pointer], rax
     mov qword [bridge_command_kind], 1
     call execute_bridge_windows_process
@@ -4280,6 +4450,44 @@ process_line:
     je .return
     cmp byte [rsi], '#'
     je .return
+    cmp byte [rsi], 't'
+    jne .check_endtest
+    cmp byte [rsi+1], 'e'
+    jne .check_endtest
+    cmp byte [rsi+2], 's'
+    jne .check_endtest
+    cmp byte [rsi+3], 't'
+    jne .check_endtest
+    cmp byte [rsi+4], ' '
+    je .handle_test
+    cmp byte [rsi+4], 9
+    je .handle_test
+.check_endtest:
+    cmp byte [rsi], 'e'
+    jne .check_if
+    cmp byte [rsi+1], 'n'
+    jne .check_if
+    cmp byte [rsi+2], 'd'
+    jne .check_if
+    cmp byte [rsi+3], 't'
+    jne .check_if
+    cmp byte [rsi+4], 'e'
+    jne .check_if
+    cmp byte [rsi+5], 's'
+    jne .check_if
+    cmp byte [rsi+6], 't'
+    jne .check_if
+    cmp byte [rsi+7], ' '
+    je .handle_endtest
+    cmp byte [rsi+7], 9
+    je .handle_endtest
+    cmp byte [rsi+7], 10
+    je .handle_endtest
+    cmp byte [rsi+7], 13
+    je .handle_endtest
+    cmp byte [rsi+7], 0
+    je .handle_endtest
+.check_if:
     ; Control blocks are handled even while a parent block is inactive.
     cmp byte [rsi], 'i'
     jne .check_while
@@ -4343,6 +4551,13 @@ process_line:
 .ordinary:
     cmp byte [active_flag], 0
     je .return
+    cmp qword [test_mode], 0
+    je .ordinary_dispatch
+    cmp qword [test_in_block], 0
+    je .ordinary_dispatch
+    call check_test_effects
+    mov rsi, [cursor]
+.ordinary_dispatch:
     cmp byte [rsi], 'l'
     jne .check_dialog
     cmp byte [rsi+1], 'l'
@@ -4467,6 +4682,8 @@ process_line:
     inc qword [cursor]
     call eval_expr
     mov [pending_value], rax
+    call ensure_line_end
+    mov rax, [pending_value]
     call restore_target
     call set_variable
     jmp .return
@@ -4560,6 +4777,9 @@ process_line:
     cmp byte [rsi], 39
     je .pulse_string
     call eval_expr
+    mov [pending_value], rax
+    call ensure_line_end
+    mov rax, [pending_value]
 %ifdef WIN_BUILD
     lea rcx, [fmt_number]
     mov rdx, rax
@@ -4604,6 +4824,9 @@ process_line:
     jmp .find_quote
 .quote_found:
     mov byte [rsi], 0
+    inc rsi
+    mov [cursor], rsi
+    call ensure_line_end
 %ifdef WIN_BUILD
     lea rcx, [fmt_string]
     mov rdx, [string_pointer]
@@ -4641,6 +4864,7 @@ process_line:
     call parse_identifier
     test eax, eax
     jz error_syntax
+    call ensure_line_end
     call copy_target
     call read_integer
     mov [pending_value], rax
@@ -4663,10 +4887,92 @@ process_line:
     inc qword [cursor]
     call eval_expr
     mov [pending_value], rax
+    call ensure_line_end
     call restore_target
     call set_variable
 .return:
     EPILOGUE
+.handle_test:
+    cmp qword [test_in_block], 0
+    jne error_syntax
+    cmp qword [if_depth], 0
+    jne error_syntax
+    add qword [cursor], 4
+    call skip_spaces
+    call parse_identifier
+    test eax, eax
+    jz error_syntax
+    lea rsi, [rel id_buffer]
+    lea rdi, [rel test_name_buffer]
+    mov ecx, 32
+    cld
+    rep movsb
+    call ensure_line_end
+    mov al, [active_flag]
+    mov [test_saved_active], al
+    mov qword [test_in_block], 1
+    cmp qword [test_mode], 0
+    je .skip_test_block
+    mov byte [active_flag], 1
+    mov rax, [var_count]
+    mov [test_saved_var_count], rax
+    lea rsi, [rel var_names]
+    lea rdi, [rel test_saved_var_names]
+    mov ecx, 2048
+    cld
+    rep movsb
+    lea rsi, [rel var_values]
+    lea rdi, [rel test_saved_var_values]
+    mov ecx, 64
+    cld
+    rep movsq
+    inc qword [test_run_count]
+    lea rdi, [rel fmt_test_running]
+    lea rsi, [rel test_name_buffer]
+%ifdef WIN_BUILD
+    mov rcx, rdi
+    mov rdx, rsi
+%endif
+    xor eax, eax
+    call printf
+    jmp .return
+.skip_test_block:
+    mov byte [active_flag], 0
+    jmp .return
+.handle_endtest:
+    cmp qword [test_in_block], 1
+    jne error_syntax
+    cmp qword [if_depth], 0
+    jne error_syntax
+    add qword [cursor], 7
+    call ensure_line_end
+    cmp qword [test_mode], 0
+    je .test_block_done
+    lea rdi, [rel fmt_test_passed]
+    lea rsi, [rel test_name_buffer]
+%ifdef WIN_BUILD
+    mov rcx, rdi
+    mov rdx, rsi
+%endif
+    xor eax, eax
+    call printf
+    mov rax, [test_saved_var_count]
+    mov [var_count], rax
+    lea rsi, [rel test_saved_var_names]
+    lea rdi, [rel var_names]
+    mov ecx, 2048
+    cld
+    rep movsb
+    lea rsi, [rel test_saved_var_values]
+    lea rdi, [rel var_values]
+    mov ecx, 64
+    cld
+    rep movsq
+.test_block_done:
+    mov qword [test_in_block], 0
+    mov al, [test_saved_active]
+    mov [active_flag], al
+    jmp .return
 .handle_if:
     add qword [cursor], 2
     call skip_spaces
@@ -4753,6 +5059,8 @@ process_line:
     mov byte [r10+r11], 0
     jmp .return
 .handle_else:
+    add qword [cursor], 4
+    call ensure_line_end
     mov rax, [if_depth]
     test rax, rax
     jz error_syntax
@@ -4777,6 +5085,8 @@ process_line:
     mov byte [active_flag], 0
     jmp .return
 .handle_end:
+    add qword [cursor], 3
+    call ensure_line_end
     mov rax, [if_depth]
     test rax, rax
     jz error_syntax
@@ -4807,6 +5117,68 @@ process_line:
     mov [active_flag], dl
     jmp .return
 
+check_test_effects:
+    mov rax, [cursor]
+    mov [test_guard_cursor], rax
+    call parse_identifier
+    lea rsi, [rel id_buffer]
+    lea rdi, [rel kw_bridge]
+    mov ecx, 7
+    cld
+    repe cmpsb
+    je error_syntax
+    lea rsi, [rel id_buffer]
+    lea rdi, [rel kw_dialog]
+    mov ecx, 7
+    cld
+    repe cmpsb
+    je error_syntax
+    lea rsi, [rel id_buffer]
+    lea rdi, [rel kw_llm]
+    mov ecx, 4
+    cld
+    repe cmpsb
+    je error_syntax
+    lea rsi, [rel id_buffer]
+    lea rdi, [rel kw_spawn]
+    mov ecx, 6
+    cld
+    repe cmpsb
+    je error_syntax
+    lea rsi, [rel id_buffer]
+    lea rdi, [rel kw_append]
+    mov ecx, 7
+    cld
+    repe cmpsb
+    je error_syntax
+    lea rsi, [rel id_buffer]
+    lea rdi, [rel kw_read]
+    mov ecx, 5
+    cld
+    repe cmpsb
+    je error_syntax
+    lea rsi, [rel id_buffer]
+    lea rdi, [rel kw_remove]
+    mov ecx, 7
+    cld
+    repe cmpsb
+    je error_syntax
+    lea rsi, [rel id_buffer]
+    lea rdi, [rel kw_sense]
+    mov ecx, 6
+    cld
+    repe cmpsb
+    je error_syntax
+    lea rsi, [rel id_buffer]
+    lea rdi, [rel kw_app]
+    mov ecx, 4
+    cld
+    repe cmpsb
+    je error_syntax
+    mov rax, [test_guard_cursor]
+    mov [cursor], rax
+    ret
+
 eval_condition:
     call eval_expr
     mov [condition_left], rax
@@ -4833,6 +5205,9 @@ eval_condition:
     test rax, rax
     setne al
     movzx eax, al
+    push rax
+    call ensure_line_end
+    pop rax
     ret
 .equal:
     cmp byte [rsi+1], '='
@@ -4913,6 +5288,9 @@ eval_condition:
     setge al
 .comparison_done:
     movzx eax, al
+    push rax
+    call ensure_line_end
+    pop rax
     ret
 
 copy_target:
@@ -4962,6 +5340,18 @@ read_integer:
     sub eax, '0'
     movsxd rdx, eax
     mov rax, [input_value]
+    mov r10, 922337203685477580
+    cmp rax, r10
+    ja error_input
+    jb .input_accumulate
+    mov r10, 7
+    cmp qword [input_sign], -1
+    jne .input_digit_limit
+    mov r10, 8
+.input_digit_limit:
+    cmp rdx, r10
+    ja error_input
+.input_accumulate:
     imul rax, rax, 10
     add rax, rdx
     mov [input_value], rax

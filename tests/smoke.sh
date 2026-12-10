@@ -3,10 +3,10 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 RUNTIME="$(realpath "$1")"
 TMP="$(mktemp --suffix=.hlx)"
-TEST_DIR="$(mktemp -d '/tmp/helix-0.10.0-tests.XXXXXX')"
+TEST_DIR="$(mktemp -d '/tmp/helix-0.11.0-tests.XXXXXX')"
 trap 'rm -f "$TMP" "$TMP.out"; rm -rf "$TEST_DIR"' EXIT
 
-[[ "$("$RUNTIME" --version)" == "Helix 0.10.0 (x86-64 NASM runtime)" ]]
+[[ "$("$RUNTIME" --version)" == "Helix 0.11.0 (x86-64 NASM runtime)" ]]
 "$RUNTIME" --help | grep -q 'llm'
 
 cat >"$TMP" <<'EOF'
@@ -148,12 +148,67 @@ if "$RUNTIME" "$TMP" >"$TMP.out" 2>&1; then
 fi
 grep -Fq 'assertion failed' "$TMP.out"
 
+cat >"$TMP" <<'EOF'
+helix console
+cell n := 7
+pulse -n
+pulse -(n + 2)
+pulse average(9223372036854775807, 9223372036854775807)
+pulse average(1, -2)
+pulse average(-9223372036854775808, 9223372036854775807)
+pulse -9223372036854775808
+EOF
+limits_output="$("$RUNTIME" "$TMP")"
+[[ "$limits_output" == $'-7\n-9\n9223372036854775807\n0\n0\n-9223372036854775808' ]]
+
+cat >"$TMP" <<'EOF'
+helix console
+sense value
+pulse value
+EOF
+if printf '9223372036854775808\n' | "$RUNTIME" "$TMP" >"$TMP.out" 2>&1; then
+  echo 'ERROR: sense accepted a positive signed 64-bit overflow' >&2
+  exit 1
+fi
+grep -q 'expected a signed whole number' "$TMP.out"
+
+cat >"$TMP" <<'EOF'
+helix console
+cell original := 12
+test rollback
+original := 99
+cell temporary := 1
+assert original == 99
+endtest
+pulse original
+EOF
+[[ "$("$RUNTIME" "$TMP")" == '12' ]]
+test_output="$("$RUNTIME" --test "$TMP")"
+grep -q '^Running test: rollback$' <<<"$test_output"
+grep -q '^Passed test: rollback$' <<<"$test_output"
+[[ "$(tail -n 1 <<<"$test_output")" == '12' ]]
+
+cat >"$TMP" <<'EOF'
+helix console
+test effects
+bridge python "not-run.py"
+endtest
+EOF
+if "$RUNTIME" --test "$TMP" >"$TMP.out" 2>&1; then
+  echo 'ERROR: external bridge ran inside an isolated test block' >&2
+  exit 1
+fi
+grep -q 'syntax error' "$TMP.out"
+
 for bad_source in \
   $'not-a-helix-header\npulse 1\n' \
   $'helix console\nprint(1)\n' \
   $'helix console\ncell n := 1 / 0\n' \
   $'helix console\nif true\npulse 1\n' \
-  $'helix console\nend\n'; do
+  $'helix console\nend\n' \
+  $'helix console\npulse 2 typo\n' \
+  $'helix console\ncell n := 2 typo\n' \
+  $'helix console\npulse 9223372036854775808\n'; do
   printf '%s' "$bad_source" >"$TMP"
   if "$RUNTIME" "$TMP" >"$TMP.out" 2>&1; then
     echo 'ERROR: invalid source unexpectedly succeeded' >&2
@@ -171,4 +226,4 @@ if "$RUNTIME" "$TMP" >"$TMP.out" 2>&1; then
 fi
 grep -q 'not available on this OS' "$TMP.out"
 
-printf 'Helix 0.10.0 language, file, module, dialog and assertion tests: OK\n'
+printf 'Helix 0.11.0 language, overflow, parser, test-block, file, module, dialog and assertion tests: OK\n'

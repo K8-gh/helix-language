@@ -1,4 +1,4 @@
-# Helix 0.10.0 — Beginner's Guide
+# Helix 0.11.0 — Beginner's Guide
 
 Helix source files end in `.hlx`. Write Helix statements directly; the runtime is an x86-64 assembly interpreter, not Python. The first line of every program selects where it runs.
 
@@ -73,6 +73,18 @@ helix console
 cell answer := 6 * 7
 assert answer == 42
 ```
+
+Named test blocks keep checks next to the program logic:
+
+```helix
+cell score := 93
+test score_bounds
+assert score >= 0
+assert score <= 100
+endtest
+```
+
+Run `helix --test program.hlx` to run the whole program and activate its test blocks. A normal run skips their contents. Each successful test block restores the variable table to the state it had when the block began. A failed assertion exits with status 1. Blocks must be top-level, cannot be nested, and cannot use `spawn`, `append`, `read`, `remove`, `sense`, dialogs, `llm`, or language bridges while testing. This does not undo external effects produced by ordinary program code before a test block.
 
 ## 4. Input
 
@@ -163,11 +175,14 @@ helix console
 bridge html "web/index.html"
 bridge css "web/style.css"
 bridge js "scripts/task.js"
+bridge python "scripts/bot.py"
 bridge c "native/hello.c"
 bridge cpp "native/hello.cpp"
 ```
 
-HTML and CSS open in the program associated with that file type. JavaScript needs Node.js. C and C++ need installed `cc`/`gcc` and `c++`/`g++`. Helix does not download these programs. A bridge runs code with your normal account permissions, so use only trusted files.
+HTML and CSS open in the program associated with that file type. JavaScript needs Node.js. Python needs `python3` on Linux or `python.exe` on Windows. C and C++ need installed `cc`/`gcc` and `c++`/`g++`. Helix does not download these programs. The runtime passes the source path directly as a process argument; Python does not execute `.hlx` or replace the NASM runtime. A bridge runs code with your normal account permissions, so use only trusted files.
+
+The repository includes `examples/telegram_echo_bot.hlx` and `examples/telegram_echo_bot.py`. The Python script uses the standard library. Set `HELIX_TELEGRAM_TOKEN` in your environment before launching it. Do not put a bot token in a committed source file.
 
 ## 8. Local GGUF models
 
@@ -198,4 +213,4 @@ pulse random(1, 100)
 
 ## 10. Learn by running the examples
 
-The `examples/` directory includes a first program, a numeric input window, a button counter, file operations and a GGUF invocation template. The GGUF example needs a model and llama.cpp before it can run. The project is still experimental and does not yet provide user-defined functions, arrays, string cells, floating-point values, `for` loops, exceptions, or a full import system.
+The `examples/` directory includes a first program, a numeric input window, a button counter, file operations, a GGUF invocation template and a Python bot. The GGUF example needs a model and llama.cpp before it can run. The project is still experimental and does not yet provide user-defined functions, arrays, string cells, floating-point values, `for` loops, exceptions, or a full import system.

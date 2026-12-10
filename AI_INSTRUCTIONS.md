@@ -1,6 +1,6 @@
-# Helix 0.10.0 — Syntax Rules for AI Code Generation
+# Helix 0.11.0 — Syntax Rules for AI Code Generation
 
-This file is the normative code-generation reference for the current Helix release. Generate real Helix `.hlx` source only. Do not replace Helix with Python, C, C++, C#, Java, pseudocode, or another language. The interpreter is an x86-64 NASM program. `bridge` and `llm` launch external tools; neither is a Python backend.
+This file is the normative code-generation reference for the current Helix release. Generate real Helix `.hlx` source only. Do not replace Helix with Python, C, C++, C#, Java, pseudocode, or another language. The interpreter is an x86-64 NASM program. `bridge python` launches a separate installed Python interpreter for a `.py` file; it does not translate or execute `.hlx` as Python.
 
 Helix is experimental. Keep generated programs small, use only syntax documented below, and state when a request requires an unsupported feature instead of silently translating the program to another language.
 
@@ -29,6 +29,9 @@ pulse "text"
 pulse count
 sense count
 assert count >= 0
+test count_contract
+assert count >= 0
+endtest
 ```
 
 Cells hold signed 64-bit integers. Use `:=` to declare and initialize one; use `=` or `:=` for later assignment. `pulse` writes a quoted string or integer expression. `sense` reads one numeric value into a cell. String-valued cells and general string concatenation are not supported.
@@ -56,6 +59,8 @@ assert n == 3
 ```
 
 A failed `assert` prints an error and exits with status 1. Every opened `if` and `while` must be closed with `end`. Do not generate `for`, `break`, `continue`, exceptions, user-defined functions, or class syntax.
+
+`test name` and `endtest` delimit a top-level test block. Normal execution skips its contents. `helix --test program.hlx` runs the program with test blocks enabled. Each successful block restores the variable table it saw at entry. Assertions remain fatal on failure. Test blocks cannot be nested and cannot use `spawn`, `append`, `read`, `remove`, `sense`, dialogs, `llm`, app declarations, or external bridges. They are not a sandbox and do not roll back ordinary program side effects.
 
 Comments begin with `#` at the start of a line. Avoid inline comments.
 
@@ -133,11 +138,12 @@ Other supported bridges are:
 bridge html "page.html"
 bridge css "style.css"
 bridge js "script.js"
+bridge python "bot.py"
 bridge c "program.c"
 bridge cpp "program.cpp"
 ```
 
-HTML and CSS open using the operating system's file association. JavaScript uses installed Node.js. C and C++ use installed system compilers and run a temporary executable. These tools are not bundled, downloaded, or sandboxed. Never generate code that assumes they exist unless the user has confirmed the toolchain.
+HTML and CSS open using the operating system's file association. JavaScript uses installed Node.js. Python uses installed `python3` on Linux or `python.exe` on Windows. C and C++ use installed system compilers and run a temporary executable. These tools are not bundled, downloaded, or sandboxed. Helix passes the source path as a process argument without a shell. Never generate code that assumes they exist unless the user has confirmed the toolchain.
 
 ## Local GGUF inference
 
@@ -156,9 +162,9 @@ Do not generate a Python `llama-cpp-python` integration. Do not invent model dow
 Before returning generated code, check the following:
 
 1. The file starts with one exact supported header and closes every block.
-2. Every cell contains an integer; no unsupported string variables, arrays, functions, classes, or floating-point types are invented.
+2. Every cell contains an integer; no unsupported string variables, arrays, user-defined functions, classes, or floating-point types are invented.
 3. `sense` targets a declared cell, and app button IDs are unique and handled explicitly.
 4. File paths are quoted when needed; destructive operations are clearly identified to the user.
-5. Every `bridge`/`llm` call states its external tool or local-file requirement.
+5. Every `bridge`/`llm` call states its external tool or local-file requirement. Python is a separate process, not a Helix backend.
 6. GUI dialogs/widgets are described as host-dependent, not as console features.
 7. The result remains valid `.hlx` syntax and does not contain Python/C-like syntax such as `print(...)`, braces for blocks, semicolons, or `def`.

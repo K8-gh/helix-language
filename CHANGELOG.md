@@ -1,6 +1,35 @@
 HELIX — CHANGELOG
 =================
 
+0.11.0 — Python bridge, inline tests, and numeric safety
+--------------------------------------------------------
+
+Added
+~~~~~
+
+- `bridge python "script.py"` launches the installed system Python interpreter with the source path as a separate argument. Linux uses `python3`; Windows uses `python.exe`. Helix does not bundle Python, download packages, translate `.hlx`, or invoke a shell for this bridge.
+- `examples/telegram_echo_bot.hlx` and `examples/telegram_echo_bot.py` demonstrate a standard-library polling bot. The bot token is read from `HELIX_TELEGRAM_TOKEN`, not committed to source.
+- Top-level `test name ... endtest` blocks and `helix --test program.hlx` run inline assertions with the program. Ordinary runs skip test blocks. Each successful block restores the variable table it saw at entry; test mode rejects file, GUI, input, LLM, and bridge statements inside tests.
+- The test-block design implements a bounded contract-and-test layer alongside program logic. It does not rewrite running code, mutate instructions, automatically optimize code, or reverse external effects.
+
+Fixed / Improved
+~~~~~~~~~~~~~~~~
+
+- `average(a, b)` handles mixed-sign truncation correctly and avoids overflow when calculating midpoints of large signed integers.
+- Decimal literals and `sense` input now reject values outside signed 64-bit range while accepting `-9223372036854775808`.
+- Unary minus now applies to identifiers and parenthesized expressions, not only numeric literals.
+- Expression statements and conditions reject unconsumed trailing tokens instead of silently accepting malformed lines.
+
+Verification
+~~~~~~~~~~~~
+
+- `bash -n` passed for the smoke, bridge, LLM, and AppImage build scripts.
+- Smoke, bridge (external tools mocked), and GGUF/llama.cpp integration suites passed against the Linux x86-64 runtime under QEMU user-mode on the ARM64 sandbox.
+- The Linux GTK Xvfb GUI smoke passed under QEMU, including app-window input, button actions, and a native Yes/No dialog.
+- Linux x86-64 runtime and GTK terminal cross-builds completed. The AppImage was built and extracted to verify its runtime, documentation, and Python bot examples.
+- Windows x64 runtime and GUI cross-builds completed, and NSIS generated the installer. The Windows installer and GUI were not executed on Windows.
+
+
 0.10.0 — GGUF inference, assertions, and English release
 ---------------------------------------------------------
 
