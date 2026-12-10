@@ -162,12 +162,12 @@ The optional final argument is the maximum generated-token count. It defaults to
 
 ## Downloads and builds
 
-Download Helix 0.11.0 from the [versioned release page](https://github.com/K8-gh/helic-code/releases/tag/v0.11.0). The Windows installer, Linux AppImage, source archive, and checksums are attached there. Older versions have separate pages in [all releases](https://github.com/K8-gh/helic-code/releases).
+Download Helix 0.11.0 from the [versioned release page](https://github.com/K8-gh/helix-code/releases/tag/v0.11.0). The Windows installer, Linux AppImage, source archive, and checksums are attached there. Older versions have separate pages in [all releases](https://github.com/K8-gh/helix-code/releases).
 
-- [Linux x86-64 AppImage](https://github.com/K8-gh/helic-code/releases/latest/download/Helix-0.11.0-x86_64.AppImage)
-- [Windows x64 installer](https://github.com/K8-gh/helic-code/releases/latest/download/Helix-Setup-0.11.0-x64.exe)
-- [Source archive](https://github.com/K8-gh/helic-code/releases/latest/download/Helix-0.11.0-Source.zip)
-- [SHA256 checksums](https://github.com/K8-gh/helic-code/releases/latest/download/SHA256SUMS)
+- [Linux x86-64 AppImage](https://github.com/K8-gh/helix-code/releases/latest/download/Helix-0.11.0-x86_64.AppImage)
+- [Windows x64 installer](https://github.com/K8-gh/helix-code/releases/latest/download/Helix-Setup-0.11.0-x64.exe)
+- [Source archive](https://github.com/K8-gh/helix-code/releases/latest/download/Helix-0.11.0-Source.zip)
+- [SHA256 checksums](https://github.com/K8-gh/helix-code/releases/latest/download/SHA256SUMS)
 
 The Linux AppImage is portable. To add a launcher for the current user without `sudo`:
 
